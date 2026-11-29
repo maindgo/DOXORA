@@ -1,0 +1,353 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account, storage usage, AI quota, and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "plus", "pro", "business"]
+        },
+        "storageUsedBytes": {
+          "type": "number"
+        },
+        "storageLimitBytes": {
+          "type": "number"
+        },
+        "aiRequestsUsed": {
+          "type": "number"
+        },
+        "aiRequestsLimit": {
+          "type": "number"
+        },
+        "themePreference": {
+          "type": "string",
+          "enum": ["light", "dark", "system"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "plan",
+        "storageUsedBytes",
+        "storageLimitBytes",
+        "aiRequestsUsed",
+        "aiRequestsLimit",
+        "themePreference",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Folder": {
+      "title": "Folder",
+      "description": "User-created folder for organizing documents.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "color": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "name", "color", "createdAt", "updatedAt"]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Metadata and extracted text for an uploaded user document.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "fileExt": {
+          "type": "string",
+          "enum": ["pdf", "docx", "txt", "png", "jpg", "jpeg", "webp"]
+        },
+        "folderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "tags": {
+          "type": "array"
+        },
+        "isFavorite": {
+          "type": "boolean"
+        },
+        "storagePath": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "downloadUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "storageProvider": {
+          "type": "string",
+          "enum": ["firebase_storage", "inline_preview"]
+        },
+        "extractedText": {
+          "type": "string",
+          "maxLength": 400000
+        },
+        "pageCount": {
+          "type": "number"
+        },
+        "previewSnippet": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "mimeType",
+        "sizeBytes",
+        "fileExt",
+        "folderId",
+        "tags",
+        "isFavorite",
+        "storagePath",
+        "downloadUrl",
+        "storageProvider",
+        "extractedText",
+        "pageCount",
+        "previewSnippet",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit log of user document and AI operations.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "upload",
+            "analyze",
+            "assistant",
+            "create",
+            "extract",
+            "pdf_tool",
+            "compare",
+            "translate",
+            "quiz",
+            "rename",
+            "delete",
+            "export"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "documentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "documentName": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "actionType",
+        "title",
+        "documentId",
+        "documentName",
+        "details",
+        "createdAt"
+      ]
+    },
+    "SavedArtifact": {
+      "title": "SavedArtifact",
+      "description": "Saved AI drafts, structured extractions, analyses, translations, and quizzes.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["draft", "analysis", "extraction", "quiz", "translation"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "sourceDocumentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 400000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "kind",
+        "title",
+        "category",
+        "sourceDocumentId",
+        "content",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile, plan limits, and usage counters."
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/Folder" },
+      "description": "User-owned folders for organizing documents."
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "User-owned document metadata and extracted content."
+    },
+    "/users/{userId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Chronological operation and AI activity history for the user."
+    },
+    "/users/{userId}/drafts/{draftId}": {
+      "schema": { "$ref": "#/entities/SavedArtifact" },
+      "description": "Saved AI creator drafts, quizzes, extractions, analyses, and translations."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "DOXORA AI",
+  "description": "DOXORA AI — Documents. Simplified. An AI-powered document workspace to upload, analyze, create, extract, compare, translate, and process PDFs, DOCX, and images.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

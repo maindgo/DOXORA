@@ -1,0 +1,159 @@
+import { Document, Packer, Paragraph, TextRun } from 'docx';
+import { auth } from './firebase';
+
+let guestTokenGetter: (() => string | null) | null = null;
+
+export function setGuestTokenGetter(getter: (() => string | null) | null): void {
+  guestTokenGetter = getter;
+}
+
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+  const user = auth?.currentUser;
+  if (user) {
+    const token = await user.getIdToken();
+    return {
+      Authorization: `Bearer ${token}`,
+    };
+  }
+  const guestToken = guestTokenGetter?.();
+  if (guestToken) {
+    return {
+      Authorization: `Bearer ${guestToken}`,
+    };
+  }
+  throw new Error('Please sign in or enter Guest Mode to access DOXORA tools.');
+}
+
+export async function apiPostJson<TResponse>(
+  url: string,
+  payload: Record<string, unknown>,
+): Promise<TResponse> {
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+  }
+  return data as TResponse;
+}
+
+export async function apiExtractFile(file: File): Promise<{
+  extractedText: string;
+  pageCount: number;
+  previewSnippet: string;
+  fileExt: string;
+  mimeType: string;
+  sizeBytes: number;
+  ocrUsed: boolean;
+}> {
+  const authHeaders = await getAuthHeaders();
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const res = await fetch('/api/documents/extract', {
+    method: 'POST',
+    headers: authHeaders,
+    body: formData,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error || `File extraction failed (${res.status})`);
+  }
+  return data;
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export async function exportMarkdownToDocx(title: string, markdownText: string, filename: string): Promise<void> {
+  const lines = markdownText.split('\n');
+  const paragraphs: Paragraph[] = [
+    new Paragraph({
+      children: [new TextRun({ text: title, bold: true, size: 32 })],
+      spacing: { after: 240 },
+    }),
+  ];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) {
+      paragraphs.push(new Paragraph({ text: '' }));
+      continue;
+    }
+    if (line.startsWith('### ')) {
+      paragraphs.push(
+        new Paragraph({
+          children: [new TextRun({ text: line.slice(4), bold: true, size: 24 })],
+          spacing: { before: 180, after: 100 },
+        }),
+      );
+    } else if (line.startsWith('## ')) {
+      paragraphs.push(
+        new Paragraph({
+          children: [new TextRun({ text: line.slice(3), bold: true, size: 26 })],
+          spacing: { before: 220, after: 120 },
+        }),
+      );
+    } else if (line.startsWith('# ')) {
+      paragraphs.push(
+        new Paragraph({
+          children: [new TextRun({ text: line.slice(2), bold: true, size: 30 })],
+          spacing: { before: 240, after: 140 },
+        }),
+      );
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      paragraphs.push(
+        new Paragraph({
+          text: line.slice(2).replace(/\*\*/g, ''),
+          bullet: { level: 0 },
+        }),
+      );
+    } else {
+      paragraphs.push(
+        new Paragraph({
+          children: [new TextRun({ text: line.replace(/\*\*/g, ''), size: 22 })],
+          spacing: { after: 100 },
+        }),
+      );
+    }
+  }
+
+  const doc = new Document({
+    sections: [{ properties: {}, children: paragraphs }],
+  });
+  const blob = await Packer.toBlob(doc);
+  triggerBlobDownload(blob, filename.endsWith('.docx') ? filename : `${filename}.docx`);
+}
+
+export function exportRowsToCsv(headers: string[], rows: string[][], filename: string): void {
+  const escapeCell = (cell: string) => {
+    const val = String(cell ?? '');
+    if (val.includes(',') || val.includes('"') || val.includes('\n')) {
+      return `"${val.replace(/"/g, '""')}"`;
+    }
+    return val;
+  };
+  const csvLines = [
+    headers.map(escapeCell).join(','),
+    ...rows.map((r) => r.map(escapeCell).join(',')),
+  ];
+  const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  triggerBlobDownload(blob, filename.endsWith('.csv') ? filename : `${filename}.csv`);
+}
