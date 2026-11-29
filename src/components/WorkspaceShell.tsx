@@ -82,7 +82,6 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
     profile,
     logout,
     signInWithGoogle,
-    configStatus,
     platformConfig,
     accountRestriction,
     notifications,
@@ -354,15 +353,6 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
             >
               Sign in with Google to save permanently
             </button>
-          </div>
-        )}
-
-        {!configStatus.geminiConfigured && (
-          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
-            <span className="font-semibold">Gemini API key missing:</span> Add{' '}
-            <code className="font-mono">GEMINI_API_KEY</code> in{' '}
-            <span className="font-semibold">Settings &gt; Secrets</span> to enable server-side AI
-            features.
           </div>
         )}
 

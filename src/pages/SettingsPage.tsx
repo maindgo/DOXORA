@@ -11,7 +11,6 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
     isGuest,
     profile,
     documents,
-    configStatus,
     signInWithGoogle,
     logout,
     updateUserProfileSettings,
@@ -238,10 +237,7 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
               )}
           </li>
           <li>
-            Gemini AI Access:{' '}
-            {configStatus.geminiConfigured
-              ? 'Configured securely on server-side API routes'
-              : 'GEMINI_API_KEY not configured on server'}
+            AI Processing: Handled securely through server-side workspace endpoints.
           </li>
           <li>
             Uploaded documents are isolated inside untrusted data tags during AI processing.
