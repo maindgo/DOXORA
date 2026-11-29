@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { PhaseTwoPanel } from './components/PhaseTwoPanel';
 import { SplashScreen } from './components/SplashScreen';
 import { WorkspaceShell } from './components/WorkspaceShell';
@@ -164,6 +165,7 @@ export default function App() {
         <AuthProvider>
           {!splashDone && <SplashScreen onComplete={handleSplashComplete} />}
           <AppRouter />
+          <OfflineIndicator />
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

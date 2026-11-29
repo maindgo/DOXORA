@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { DoxoraLogo } from './DoxoraLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { formatBytes } from '../types/doxora';
@@ -227,7 +228,8 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={toggleTheme}

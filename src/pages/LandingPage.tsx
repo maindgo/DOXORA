@@ -15,6 +15,7 @@ import {
   TableProperties,
 } from 'lucide-react';
 import { DoxoraLogo } from '../components/DoxoraLogo';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { PLAN_CONFIGS } from '../types/doxora';
@@ -112,8 +113,9 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
             </a>
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="shrink-0">
+          {/* Zone 3: Right-side Download App & Primary Action */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={() => onNavigate(primaryCtaPath)}

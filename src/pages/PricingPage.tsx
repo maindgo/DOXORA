@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { DoxoraLogo } from '../components/DoxoraLogo';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { useAuth } from '../context/AuthContext';
 import { PLAN_CONFIGS, type PlanTierId } from '../types/doxora';
 
@@ -203,7 +204,7 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
             <DoxoraLogo size={26} />
             <span className="font-display">DOXORA</span>
           </button>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('/')}
@@ -212,6 +213,7 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
               <ArrowLeft className="w-4 h-4" />
               <span>Home</span>
             </button>
+            <PWAInstallButton />
             <button
               type="button"
               onClick={() => onNavigate(isSignedIn ? '/app' : '/signup')}
