@@ -778,7 +778,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       if (platformConfig.maintenanceMode) {
         throw new Error(
-          'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+          'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
         );
       }
 

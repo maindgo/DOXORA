@@ -24,6 +24,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { AdminMessagePopup } from './AdminMessagePopup';
 import { AnnouncementBanner } from './AnnouncementBanner';
 import { DoxoraLogo } from './DoxoraLogo';
 import { NotificationCenter } from './NotificationCenter';
@@ -367,6 +368,7 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>
       </div>
+      {currentPath !== '/app/admin' && <AdminMessagePopup />}
     </div>
   );
 }

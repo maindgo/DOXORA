@@ -44,7 +44,7 @@ app.post('/api/auth/guest', async (_req: Request, res: Response) => {
   const platform = await fetchPlatformConfigFromFirestore();
   if (platform.maintenanceMode) {
     res.status(503).json({
-      error: 'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+      error: 'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
       code: 'MAINTENANCE_MODE',
     });
     return;

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Eye,
@@ -13,9 +13,17 @@ import {
 } from 'lucide-react';
 import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { PdfFirstPagePreview } from '../components/PdfFirstPagePreview';
 import { useAuth } from '../context/AuthContext';
 import { apiExtractFile, triggerBlobDownload } from '../lib/apiClient';
 import { storage } from '../lib/firebase';
+import {
+  deleteCachedPdfThumbnail,
+  getCachedPdfThumbnailsMap,
+  setCachedPdfThumbnail,
+  type CachedPdfThumbnail,
+} from '../lib/pdfPreviewCache';
+import { renderPdfFirstPageThumbnail } from '../lib/pdfTools';
 import {
   createSafeId,
   formatBytes,
@@ -60,12 +68,38 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
   const [previewDoc, setPreviewDoc] = useState<DocumentRecord | null>(
     () => documents.find((d) => d.id === initialDocId) ?? null,
   );
+  const [pdfThumbnails, setPdfThumbnails] = useState<Record<string, CachedPdfThumbnail>>({});
+  const [showExtractedText, setShowExtractedText] = useState<boolean>(() => {
+    const initial = documents.find((d) => d.id === initialDocId);
+    return Boolean(initial && initial.fileExt !== 'pdf');
+  });
   const [renameTarget, setRenameTarget] = useState<DocumentRecord | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [tagTarget, setTagTarget] = useState<DocumentRecord | null>(null);
   const [tagInput, setTagInput] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DocumentRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    const pdfIds = documents.filter((d) => d.fileExt === 'pdf').map((d) => d.id);
+    if (pdfIds.length === 0) return;
+    let active = true;
+    void getCachedPdfThumbnailsMap(pdfIds).then((map) => {
+      if (active) setPdfThumbnails((prev) => ({ ...prev, ...map }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [documents]);
+
+  const handleOpenPreview = useCallback((docItem: DocumentRecord) => {
+    setShowExtractedText(docItem.fileExt !== 'pdf');
+    setPreviewDoc(docItem);
+  }, []);
+
+  const handleThumbnailReady = useCallback((docId: string, thumb: CachedPdfThumbnail) => {
+    setPdfThumbnails((prev) => ({ ...prev, [docId]: thumb }));
+  }, []);
 
   const maxFileBytes =
     PLAN_CONFIGS[profile?.plan ?? 'free']?.maxFileSizeBytes ?? 15 * 1024 * 1024;
@@ -165,6 +199,17 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
         downloadUrl = URL.createObjectURL(file);
       }
 
+      if (ext === 'pdf') {
+        try {
+          const pdfBytes = await file.arrayBuffer();
+          const firstPageThumb = await renderPdfFirstPageThumbnail(pdfBytes, 680);
+          const cached = await setCachedPdfThumbnail(docId, firstPageThumb);
+          setPdfThumbnails((prev) => ({ ...prev, [docId]: cached }));
+        } catch {
+          // ignore thumbnail pre-render failure; on-demand preview handles fallback
+        }
+      }
+
       setUploadStage(isGuest ? 'Adding document to Guest session...' : 'Saving metadata to Firestore...');
       await addDocumentRecord({
         id: docId,
@@ -240,6 +285,12 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
     setDeleting(true);
     try {
       await deleteDocumentRecord(deleteTarget);
+      await deleteCachedPdfThumbnail(deleteTarget.id);
+      setPdfThumbnails((prev) => {
+        const next = { ...prev };
+        delete next[deleteTarget.id];
+        return next;
+      });
       await logActivity('delete', `Deleted ${deleteTarget.name}`, deleteTarget.id, deleteTarget.name);
       if (previewDoc?.id === deleteTarget.id) setPreviewDoc(null);
       setDeleteTarget(null);
@@ -406,13 +457,14 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
         <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-200 dark:divide-slate-800">
           {filteredDocs.map((docItem) => {
             const folderName = folders.find((f) => f.id === docItem.folderId)?.name;
+            const cachedThumb = docItem.fileExt === 'pdf' ? pdfThumbnails[docItem.id] : undefined;
             return (
               <div
                 key={docItem.id}
                 className="p-4 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
               >
                 <div className="min-w-0 space-y-1 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       onClick={() =>
@@ -429,9 +481,28 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                         }`}
                       />
                     </button>
+                    {docItem.fileExt === 'pdf' && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPreview(docItem)}
+                        title="Preview first page"
+                        aria-label={`Preview first page of ${docItem.name}`}
+                        className="w-8 h-10 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 overflow-hidden flex items-center justify-center shrink-0 hover:border-[#2563EB] transition-colors cursor-pointer"
+                      >
+                        {cachedThumb ? (
+                          <img
+                            src={cachedThumb.dataUrl}
+                            alt={`Page 1 of ${docItem.name}`}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <FileText className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
+                        )}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setPreviewDoc(docItem)}
+                      onClick={() => handleOpenPreview(docItem)}
                       className="text-sm font-semibold text-[#111827] dark:text-white hover:text-[#2563EB] dark:hover:text-[#60A5FA] truncate text-left cursor-pointer"
                     >
                       {docItem.name}
@@ -466,11 +537,11 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                 <div className="flex flex-wrap items-center gap-1.5 pl-7 lg:pl-0 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setPreviewDoc(docItem)}
+                    onClick={() => handleOpenPreview(docItem)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>Preview</span>
+                    <span>{docItem.fileExt === 'pdf' ? 'Page 1 Preview' : 'Preview'}</span>
                   </button>
                   <button
                     type="button"
@@ -585,6 +656,13 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {previewDoc.fileExt === 'pdf' && (
+                <PdfFirstPagePreview
+                  doc={previewDoc}
+                  onThumbnailReady={handleThumbnailReady}
+                />
+              )}
+
               {previewDoc.downloadUrl &&
                 ['png', 'jpg', 'jpeg', 'webp'].includes(previewDoc.fileExt) && (
                   <img
@@ -594,13 +672,27 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                     className="max-h-80 rounded-xl border border-slate-200 dark:border-slate-800 mx-auto"
                   />
                 )}
-              <div className="space-y-1.5">
-                <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
-                  Extracted Document Content
-                </p>
-                <pre className="whitespace-pre-wrap text-xs sm:text-sm font-sans leading-relaxed text-[#111827] dark:text-slate-200 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 max-h-[50vh] overflow-y-auto">
-                  {previewDoc.extractedText || previewDoc.previewSnippet}
-                </pre>
+
+              <div className="space-y-2">
+                {previewDoc.fileExt === 'pdf' ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowExtractedText((v) => !v)}
+                    className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                  >
+                    {showExtractedText ? 'Hide Extracted Text' : 'View Extracted Document Text'}
+                  </button>
+                ) : (
+                  <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
+                    Extracted Document Content
+                  </p>
+                )}
+
+                {showExtractedText && (
+                  <pre className="whitespace-pre-wrap text-xs sm:text-sm font-sans leading-relaxed text-[#111827] dark:text-slate-200 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 max-h-[42vh] overflow-y-auto">
+                    {previewDoc.extractedText || previewDoc.previewSnippet}
+                  </pre>
+                )}
               </div>
             </div>
 

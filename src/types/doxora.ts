@@ -93,7 +93,7 @@ export const SUPPORT_EMAIL = 'support.maindgo@gmail.com';
 export const DEFAULT_ANNOUNCEMENT_TEXT =
   'NEW UPDATE COMING SOON! IF YOU HAVE ANY SUGGESTIONS OR COMPLAINTS ABOUT THE APP, YOU CAN CONTACT US AT support.maindgo@gmail.com. FEEL FREE TO SHARE YOUR OPINIONS WITH US. WE APPRECIATE YOUR SUGGESTIONS!';
 export const DEFAULT_MAINTENANCE_MESSAGE =
-  'MAINDGO is currently undergoing scheduled maintenance to improve your experience. We are working to bring you a better, faster and more reliable platform.';
+  'DOXORA is currently undergoing scheduled maintenance to improve your experience. We are working to bring you a better, faster and more reliable platform.';
 export const DEFAULT_MAINTENANCE_SCHEDULE =
   'Scheduled Maintenance Window · Active Upgrade in Progress';
 export const DEFAULT_MAINTENANCE_UPDATE_ITEMS: string[] = [

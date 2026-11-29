@@ -526,7 +526,7 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
             <span>Administrator Console · Verified ({adminEmail})</span>
           </div>
           <h1 className="font-display text-2xl font-bold text-[#111827] dark:text-white">
-            MAINDGO Admin &amp; Security Dashboard
+            DOXORA Admin &amp; Security Dashboard
           </h1>
         </div>
 

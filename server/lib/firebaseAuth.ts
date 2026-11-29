@@ -32,6 +32,7 @@ export interface ServerPlatformConfig {
 interface FirebaseAppletConfig {
   projectId?: string;
   firestoreDatabaseId?: string;
+  storageBucket?: string;
 }
 
 let cachedConfig: FirebaseAppletConfig | null = null;
@@ -47,7 +48,7 @@ const PLATFORM_CONFIG_TTL_MS = 4000;
 const DEFAULT_SERVER_CONFIG: ServerPlatformConfig = {
   maintenanceMode: false,
   maintenanceMessage:
-    'MAINDGO is currently undergoing scheduled maintenance to improve your experience. We are working to bring you a better, faster and more reliable platform.',
+    'DOXORA is currently undergoing scheduled maintenance to improve your experience. We are working to bring you a better, faster and more reliable platform.',
   maintenanceSchedule: 'Scheduled Maintenance Window · Active Upgrade in Progress',
   maintenanceUpdateItems: [
     'Improved Guest Mode reliability and persistent browser sessions',
@@ -370,7 +371,7 @@ export async function requireFirebaseAuth(
     const platformCfg = await fetchPlatformConfigFromFirestore();
     if (platformCfg.maintenanceMode) {
       res.status(503).json({
-        error: 'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+        error: 'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
         code: 'MAINTENANCE_MODE',
       });
       return;
@@ -411,7 +412,7 @@ export async function requireFirebaseAuth(
       const platformCfg = await fetchPlatformConfigFromFirestore();
       if (platformCfg.maintenanceMode) {
         res.status(503).json({
-          error: 'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+          error: 'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
           code: 'MAINTENANCE_MODE',
         });
         return;
@@ -440,7 +441,7 @@ export async function requireFirebaseAuth(
       const platformCfg = await fetchPlatformConfigFromFirestore();
       if (platformCfg.maintenanceMode) {
         res.status(503).json({
-          error: 'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+          error: 'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
           code: 'MAINTENANCE_MODE',
         });
         return;

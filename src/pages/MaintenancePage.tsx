@@ -17,7 +17,8 @@ interface MaintenancePageProps {
 export function MaintenancePage({ onNavigate }: MaintenancePageProps) {
   const { platformConfig, firebaseUser, isGuest, logout } = useAuth();
 
-  const description = platformConfig.maintenanceMessage?.trim() || DEFAULT_MAINTENANCE_MESSAGE;
+  const rawDescription = platformConfig.maintenanceMessage?.trim() || DEFAULT_MAINTENANCE_MESSAGE;
+  const description = rawDescription.replace(/^MAIND\s*GO\b/i, 'DOXORA');
   const schedule = platformConfig.maintenanceSchedule?.trim() || DEFAULT_MAINTENANCE_SCHEDULE;
   const updateItems =
     platformConfig.maintenanceUpdateItems && platformConfig.maintenanceUpdateItems.length > 0
@@ -34,13 +35,13 @@ export function MaintenancePage({ onNavigate }: MaintenancePageProps) {
             <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
               <img
                 src={UPLOADED_LOGO_PATH}
-                alt="DOXORA / MAINDGO logo"
+                alt="DOXORA logo"
                 className="w-full h-full object-contain"
               />
             </div>
             <div>
               <p className="font-display text-sm font-bold tracking-tight text-[#111827] dark:text-white">
-                MAINDGO · DOXORA
+                DOXORA
               </p>
               <p className="text-[11px] text-[#64748B] dark:text-slate-400">
                 Documents. Simplified.
@@ -135,7 +136,7 @@ export function MaintenancePage({ onNavigate }: MaintenancePageProps) {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <a
-                href={`mailto:${SUPPORT_EMAIL}?subject=MAINDGO%20Maintenance%20Support`}
+                href={`mailto:${SUPPORT_EMAIL}?subject=DOXORA%20Maintenance%20Support`}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] text-white text-xs sm:text-sm font-semibold hover:bg-[#1D4ED8] transition-colors"
               >
                 <Mail className="w-4 h-4" />

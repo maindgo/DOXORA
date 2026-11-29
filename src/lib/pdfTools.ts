@@ -46,6 +46,68 @@ export async function renderPdfThumbnails(
   return { pageCount, previews };
 }
 
+export interface PdfFirstPageResult {
+  dataUrl: string;
+  pageCount: number;
+  width: number;
+  height: number;
+}
+
+export async function renderPdfFirstPageThumbnail(
+  source: ArrayBuffer | Uint8Array | { url: string; httpHeaders?: Record<string, string> },
+  targetWidth = 760,
+): Promise<PdfFirstPageResult> {
+  const loadingTask =
+    source instanceof ArrayBuffer || source instanceof Uint8Array
+      ? pdfjsLib.getDocument({
+          data: new Uint8Array(source instanceof ArrayBuffer ? source.slice(0) : source),
+        })
+      : pdfjsLib.getDocument({
+          url: source.url,
+          httpHeaders: source.httpHeaders,
+          disableAutoFetch: true,
+          disableStream: false,
+          rangeChunkSize: 65536,
+        });
+
+  const pdf = await loadingTask.promise;
+  try {
+    const pageCount = pdf.numPages;
+    const page = await pdf.getPage(1);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(2.0, Math.max(0.45, targetWidth / Math.max(1, baseViewport.width)));
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+    }
+
+    return {
+      dataUrl: canvas.toDataURL('image/jpeg', 0.82),
+      pageCount,
+      width: canvas.width,
+      height: canvas.height,
+    };
+  } finally {
+    try {
+      await pdf.cleanup();
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      await loadingTask.destroy();
+    } catch {
+      // ignore destroy error
+    }
+  }
+}
+
 export async function mergePdfBuffers(buffers: ArrayBuffer[]): Promise<Uint8Array> {
   const merged = await PDFDocument.create();
   for (const buf of buffers) {
