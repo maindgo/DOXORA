@@ -30,6 +30,36 @@ service cloud.firestore {
       return isEmailVerified() && request.auth.uid == userId;
     }
 
+    function isPrimaryAdminEmail() {
+      return isEmailVerified() && request.auth.token.email == 'maind.go2000@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdminEmail()
+        || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isNotInMaintenance() {
+      return !exists(/databases/$(database)/documents/system/platformConfig)
+        || get(/databases/$(database)/documents/system/platformConfig).data.maintenanceMode != true;
+    }
+
+    function isUserDocActive(u) {
+      return (!('isDeactivated' in u) || u.isDeactivated != true)
+        && (!('accountStatus' in u) || (
+          u.accountStatus != 'permanently_blocked'
+          && (
+            u.accountStatus != 'temporary_block'
+            || (('restrictedUntilMs' in u) && request.time.toMillis() > u.restrictedUntilMs)
+          )
+        ));
+    }
+
+    function isAccountActive(userId) {
+      return !exists(/databases/$(database)/documents/users/$(userId))
+        || isUserDocActive(get(/databases/$(database)/documents/users/$(userId)).data);
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
           'uid', 'email', 'displayName', 'plan', 'storageUsedBytes',
@@ -39,11 +69,12 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'photoURL', 'plan', 'storageUsedBytes',
           'storageLimitBytes', 'aiRequestsUsed', 'aiRequestsLimit',
-          'themePreference', 'createdAt', 'updatedAt'
+          'themePreference', 'role', 'accountStatus', 'isDeactivated',
+          'restrictedUntilMs', 'moderationReason', 'lastModerationAction',
+          'lastActiveAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.uid == userId
-        && data.uid == request.auth.uid
         && data.email is string && data.email.size() <= 320
         && data.displayName is string && data.displayName.size() <= 120
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
@@ -53,8 +84,127 @@ service cloud.firestore {
         && data.aiRequestsUsed is number && data.aiRequestsUsed >= 0 && data.aiRequestsUsed <= 1000000
         && data.aiRequestsLimit is number && data.aiRequestsLimit >= 1 && data.aiRequestsLimit <= 1000000
         && data.themePreference in ['light', 'dark', 'system']
+        && (!('role' in data) || data.role in ['user', 'admin'])
+        && (!('accountStatus' in data) || data.accountStatus in [
+          'active', 'warning_issued', 'temporary_block', 'under_investigation', 'permanently_blocked'
+        ])
+        && (!('isDeactivated' in data) || data.isDeactivated is bool)
+        && (!('restrictedUntilMs' in data) || (data.restrictedUntilMs is number && data.restrictedUntilMs >= 0))
+        && (!('moderationReason' in data) || (data.moderationReason is string && data.moderationReason.size() <= 500))
+        && (!('lastModerationAction' in data) || (data.lastModerationAction is string && data.lastModerationAction.size() <= 200))
+        && (!('lastActiveAt' in data) || data.lastActiveAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == adminUid
+        && data.email is string && data.email.size() <= 320
+        && data.role == 'super_admin'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformConfig(data, configId) {
+      return configId == 'platformConfig'
+        && data.keys().hasAll([
+          'id', 'maintenanceMode', 'maintenanceMessage', 'announcementEnabled',
+          'announcementText', 'phase2Visible', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'maintenanceMode', 'maintenanceMessage', 'announcementEnabled',
+          'announcementText', 'phase2Visible', 'updatedByUid', 'updatedAt'
+        ])
+        && data.id == 'platformConfig'
+        && data.maintenanceMode is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500
+        && data.announcementEnabled is bool
+        && data.announcementText is string && data.announcementText.size() <= 500
+        && data.phase2Visible is bool
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, userId) {
+      return data.keys().hasAll([
+          'id', 'recipientUid', 'category', 'title', 'body', 'senderUid', 'isRead', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'recipientUid', 'category', 'title', 'body', 'senderUid', 'isRead', 'readAt', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.recipientUid)
+        && data.recipientUid == userId
+        && data.category in ['individual', 'announcement', 'warning', 'maintenance', 'security_alert']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && isValidId(data.senderUid)
+        && data.isRead is bool
+        && (!('readAt' in data) || data.readAt is timestamp)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPublicNotice(data, noticeId) {
+      return data.keys().hasAll(['id', 'category', 'title', 'body', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'category', 'title', 'body', 'active', 'createdAt'])
+        && isValidId(data.id)
+        && data.id == noticeId
+        && data.category in ['announcement', 'maintenance', 'security_alert']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminMessage(data, messageId) {
+      return data.keys().hasAll([
+          'id', 'senderUid', 'targetType', 'recipientUid', 'recipientEmail',
+          'category', 'title', 'body', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'senderUid', 'targetType', 'recipientUid', 'recipientEmail',
+          'category', 'title', 'body', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == messageId
+        && isValidId(data.senderUid)
+        && data.targetType in ['individual', 'broadcast']
+        && data.recipientUid is string && data.recipientUid.size() <= 128
+        && data.recipientEmail is string && data.recipientEmail.size() <= 320
+        && data.category in ['individual', 'announcement', 'warning', 'maintenance', 'security_alert']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSecurityLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userEmail', 'adminId', 'adminEmail',
+          'action', 'reason', 'previousStatus', 'newStatus', 'durationHours', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'adminId', 'adminEmail',
+          'action', 'reason', 'previousStatus', 'newStatus', 'durationHours', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == logId
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.userEmail is string && data.userEmail.size() <= 320
+        && isValidId(data.adminId)
+        && data.adminEmail is string && data.adminEmail.size() <= 320
+        && data.action in [
+          'warning_issued', 'temporary_block', 'permanently_blocked',
+          'under_investigation', 'restored', 'activated', 'deactivated',
+          'maintenance_enabled', 'maintenance_disabled', 'message_sent', 'settings_updated'
+        ]
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500
+        && data.previousStatus is string && data.previousStatus.size() <= 60
+        && data.newStatus is string && data.newStatus.size() <= 60
+        && data.durationHours is number && data.durationHours >= 0 && data.durationHours <= 87600
+        && data.createdAt is timestamp;
     }
 
     function isValidFolder(data, userId) {
@@ -151,55 +301,177 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    match /{path=**}/activities/{activityId} {
+      allow get, list: if isPrimaryAdminEmail();
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isPrimaryAdminEmail();
+      allow create: if isValidId(adminUid)
+        && isAdmin()
+        && isValidAdminRecord(incoming(), adminUid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(adminUid)
+        && isAdmin()
+        && isValidAdminRecord(incoming(), adminUid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(adminUid) && isPrimaryAdminEmail();
+    }
+
+    match /system/{configId} {
+      allow get: if configId == 'platformConfig';
+      allow list: if isPrimaryAdminEmail();
+      allow create: if isAdmin()
+        && isValidPlatformConfig(incoming(), configId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidPlatformConfig(incoming(), configId)
+        && incoming().id == existing().id
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /publicNotices/{noticeId} {
+      allow get: if isValidId(noticeId) && isSignedIn() && (existing().active == true || isPrimaryAdminEmail());
+      allow list: if isSignedIn() && (existing().active == true || isPrimaryAdminEmail());
+      allow create: if isValidId(noticeId)
+        && isAdmin()
+        && isValidPublicNotice(incoming(), noticeId)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(noticeId)
+        && isAdmin()
+        && isValidPublicNotice(incoming(), noticeId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'title', 'body']);
+      allow delete: if isValidId(noticeId) && isAdmin();
+    }
+
+    match /adminMessages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isPrimaryAdminEmail() || (isEmailVerified() && existing().senderUid == request.auth.uid);
+      allow create: if isValidId(messageId)
+        && isAdmin()
+        && isValidAdminMessage(incoming(), messageId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /securityLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isPrimaryAdminEmail() || (isEmailVerified() && existing().adminId == request.auth.uid);
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidSecurityLog(incoming(), logId)
+        && incoming().adminId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isPrimaryAdminEmail() || (isEmailVerified() && existing().uid == request.auth.uid);
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && (!('role' in incoming()) || incoming().role == 'user')
+        && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+        && (!('isDeactivated' in incoming()) || incoming().isDeactivated == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
-        && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'themePreference', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['storageUsedBytes', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['aiRequestsUsed', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'storageLimitBytes', 'aiRequestsLimit', 'updatedAt'])
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'accountStatus', 'isDeactivated', 'restrictedUntilMs',
+              'moderationReason', 'lastModerationAction', 'plan',
+              'storageLimitBytes', 'aiRequestsLimit', 'updatedAt'
+            ])
+          )
+          || (
+            isOwner(userId)
+            && isNotInMaintenance()
+            && isUserDocActive(existing())
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'themePreference', 'lastActiveAt', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'themePreference', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['lastActiveAt', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['storageUsedBytes', 'lastActiveAt', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['storageUsedBytes', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['aiRequestsUsed', 'lastActiveAt', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['aiRequestsUsed', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'storageLimitBytes', 'aiRequestsLimit', 'updatedAt'])
+            )
+          )
         );
-      allow delete: if isValidId(userId) && isOwner(userId);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().recipientUid == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(notificationId) && isAdmin()
+          && isValidNotification(incoming(), userId)
+          && incoming().id == notificationId
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(userId) && isValidId(notificationId) && isOwner(userId)
+          && isValidNotification(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().recipientUid == existing().recipientUid
+          && incoming().senderUid == existing().senderUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'readAt']);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+      }
 
       match /folders/{folderId} {
-        allow get: if isValidId(userId) && isValidId(folderId) && isOwner(userId);
-        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(folderId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
         allow create: if isValidId(userId) && isValidId(folderId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
           && isValidFolder(incoming(), userId)
           && incoming().id == folderId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(folderId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
           && isValidFolder(incoming(), userId)
           && incoming().id == existing().id
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(folderId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(folderId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
       }
 
       match /documents/{docId} {
-        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
-        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
         allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
           && isValidDocument(incoming(), userId)
           && incoming().id == docId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
           && isValidDocument(incoming(), userId)
           && incoming().id == existing().id
           && incoming().ownerId == existing().ownerId
@@ -211,29 +483,35 @@ service cloud.firestore {
             || incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['tags', 'updatedAt'])
           );
-        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(docId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
       }
 
       match /activities/{activityId} {
-        allow get: if isValidId(userId) && isValidId(activityId) && isOwner(userId);
-        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(activityId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
         allow create: if isValidId(userId) && isValidId(activityId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
           && isValidActivity(incoming(), userId)
           && incoming().id == activityId
           && incoming().createdAt == request.time;
         allow update: if false;
-        allow delete: if isValidId(userId) && isValidId(activityId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(activityId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
       }
 
       match /drafts/{draftId} {
-        allow get: if isValidId(userId) && isValidId(draftId) && isOwner(userId);
-        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(draftId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
         allow create: if isValidId(userId) && isValidId(draftId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
           && isValidDraft(incoming(), userId)
           && incoming().id == draftId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(draftId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
           && isValidDraft(incoming(), userId)
           && incoming().id == existing().id
           && incoming().ownerId == existing().ownerId
@@ -241,7 +519,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'content', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(draftId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(draftId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
       }
     }
   }

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   CreditCard,
   FileDiff,
   FilePenLine,
@@ -16,11 +17,16 @@ import {
   Moon,
   Scissors,
   Settings,
+  ShieldCheck,
+  Sparkles,
   Sun,
   TableProperties,
+  Wrench,
   X,
 } from 'lucide-react';
+import { AnnouncementBanner } from './AnnouncementBanner';
 import { DoxoraLogo } from './DoxoraLogo';
+import { NotificationCenter } from './NotificationCenter';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -29,9 +35,10 @@ import { formatBytes } from '../types/doxora';
 export interface NavItem {
   path: string;
   label: string;
-  group: 'Core Workspace' | 'More Tools' | 'Account';
+  group: 'Core Workspace' | 'More Tools' | 'Account' | 'Administration';
   icon: React.ComponentType<{ className?: string }>;
   comingSoon?: boolean;
+  adminOnly?: boolean;
 }
 
 export const WORKSPACE_NAV_ITEMS: NavItem[] = [
@@ -45,15 +52,19 @@ export const WORKSPACE_NAV_ITEMS: NavItem[] = [
   { path: '/app/history', label: 'Activity History', group: 'Core Workspace', icon: History },
 
   // Phase 2 — Coming Soon
+  { path: '/app/phase-2', label: 'Phase 2 · Coming Soon', group: 'More Tools', icon: Sparkles, comingSoon: true },
   { path: '/app/creator', label: 'AI Document Creator', group: 'More Tools', icon: FilePenLine, comingSoon: true },
   { path: '/app/extractor', label: 'Smart Data Extractor', group: 'More Tools', icon: TableProperties, comingSoon: true },
-  { path: '/app/compare', label: 'Document Compare', group: 'More Tools', icon: FileDiff, comingSoon: true },
-  { path: '/app/translate', label: 'Translator', group: 'More Tools', icon: Languages, comingSoon: true },
+  { path: '/app/compare', label: 'Document Comparison', group: 'More Tools', icon: FileDiff, comingSoon: true },
+  { path: '/app/translate', label: 'AI Document Translator', group: 'More Tools', icon: Languages, comingSoon: true },
   { path: '/app/quiz', label: 'AI Quiz Generator', group: 'More Tools', icon: GraduationCap, comingSoon: true },
 
   // Account
   { path: '/app/plans', label: 'Plans & Quotas', group: 'Account', icon: CreditCard },
   { path: '/app/settings', label: 'Profile & Settings', group: 'Account', icon: Settings },
+
+  // Administration (Admin verified only)
+  { path: '/app/admin', label: 'Admin Dashboard', group: 'Administration', icon: ShieldCheck, adminOnly: true },
 ];
 
 interface WorkspaceShellProps {
@@ -63,18 +74,42 @@ interface WorkspaceShellProps {
 }
 
 export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceShellProps) {
-  const { firebaseUser, isGuest, profile, logout, signInWithGoogle, configStatus } = useAuth();
+  const {
+    firebaseUser,
+    isGuest,
+    isAdmin,
+    profile,
+    logout,
+    signInWithGoogle,
+    configStatus,
+    platformConfig,
+    accountRestriction,
+    notifications,
+    markNotificationRead,
+  } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const visibleNavItems = WORKSPACE_NAV_ITEMS.filter((item) => {
+    if (item.adminOnly && !isAdmin) return false;
+    if (item.group === 'More Tools' && !platformConfig.phase2Visible && !isAdmin) return false;
+    return true;
+  });
+
   const activeItem =
-    WORKSPACE_NAV_ITEMS.find((item) => item.path === currentPath) ?? WORKSPACE_NAV_ITEMS[0];
+    visibleNavItems.find((item) => item.path === currentPath) ??
+    WORKSPACE_NAV_ITEMS.find((item) => item.path === currentPath) ??
+    WORKSPACE_NAV_ITEMS[0];
 
   const storageUsed = profile?.storageUsedBytes ?? 0;
   const storageLimit = profile?.storageLimitBytes ?? 500 * 1024 * 1024;
   const storagePct = Math.min(100, Math.round((storageUsed / Math.max(1, storageLimit)) * 100));
 
-  const groups: NavItem['group'][] = ['Core Workspace', 'More Tools', 'Account'];
+  const groups: NavItem['group'][] = isAdmin
+    ? ['Administration', 'Core Workspace', 'More Tools', 'Account']
+    : ['Core Workspace', 'More Tools', 'Account'];
+
+  const unreadWarnings = notifications.filter((n) => n.category === 'warning' && !n.isRead);
 
   const renderNavContent = () => (
     <div className="flex flex-col h-full">
@@ -101,44 +136,53 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        {groups.map((group) => (
-          <div key={group} className="space-y-1">
-            <p className="px-3 text-xs font-medium text-[#64748B] dark:text-slate-400">
-              {group === 'More Tools' ? 'More Tools · Coming Soon' : group}
-            </p>
-            {WORKSPACE_NAV_ITEMS.filter((i) => i.group === group).map((item) => {
-              const Icon = item.icon;
-              const isActive = currentPath === item.path;
-              return (
-                <button
-                  key={item.path}
-                  type="button"
-                  onClick={() => {
-                    onNavigate(item.path);
-                    setMobileOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-[40px] rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-[#2563EB]/10 text-[#2563EB] dark:bg-[#2563EB]/20 dark:text-[#60A5FA]'
-                      : item.comingSoon
-                        ? 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                  }`}
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.comingSoon && (
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-slate-500 shrink-0">
-                      Soon
+        {groups.map((group) => {
+          const groupItems = visibleNavItems.filter((i) => i.group === group);
+          if (groupItems.length === 0) return null;
+          return (
+            <div key={group} className="space-y-1">
+              <p className="px-3 text-xs font-medium text-[#64748B] dark:text-slate-400">
+                {group === 'More Tools' ? 'More Tools · Coming Soon' : group}
+              </p>
+              {groupItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = currentPath === item.path;
+                return (
+                  <button
+                    key={item.path}
+                    type="button"
+                    onClick={() => {
+                      onNavigate(item.path);
+                      setMobileOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-[40px] rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#2563EB]/10 text-[#2563EB] dark:bg-[#2563EB]/20 dark:text-[#60A5FA]'
+                        : item.comingSoon
+                          ? 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
                     </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))}
+                    {item.comingSoon && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-slate-500 shrink-0">
+                        Soon
+                      </span>
+                    )}
+                    {item.adminOnly && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[#2563EB] dark:text-[#60A5FA] shrink-0">
+                        Admin
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
       </nav>
 
       {/* Storage & Account Footer */}
@@ -223,12 +267,13 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
               <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
               <span className="font-display font-semibold text-[#111827] dark:text-white truncate">
                 {activeItem.label}
-                {activeItem.comingSoon ? ' · Coming Soon' : ''}
+                {activeItem.comingSoon && activeItem.path !== '/app/phase-2' ? ' · Coming Soon' : ''}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <NotificationCenter />
             <PWAInstallButton />
             <button
               type="button"
@@ -247,6 +292,53 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
             </button>
           </div>
         </header>
+
+        <AnnouncementBanner />
+
+        {platformConfig.maintenanceMode && isAdmin && (
+          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+            <span className="inline-flex items-center gap-2">
+              <Wrench className="w-4 h-4 shrink-0" />
+              <span>
+                <span className="font-semibold">Maintenance Mode is ON:</span> Normal users and
+                guests currently see the maintenance screen. You have verified Administrator bypass
+                access.
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('/app/admin')}
+              className="font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline whitespace-nowrap text-left cursor-pointer"
+            >
+              Manage in Admin Console
+            </button>
+          </div>
+        )}
+
+        {accountRestriction.hasWarning && accountRestriction.warningMessage && (
+          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+            <span className="inline-flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <span>
+                <span className="font-semibold">Account Warning:</span>{' '}
+                {accountRestriction.warningMessage}
+              </span>
+            </span>
+            {unreadWarnings.length > 0 && (
+              <button
+                type="button"
+                onClick={async () => {
+                  for (const w of unreadWarnings) {
+                    await markNotificationRead(w.id);
+                  }
+                }}
+                className="font-semibold text-amber-800 dark:text-amber-300 hover:underline whitespace-nowrap text-left cursor-pointer"
+              >
+                Acknowledge
+              </button>
+            )}
+          </div>
+        )}
 
         {isGuest && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200">

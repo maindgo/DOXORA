@@ -2,8 +2,13 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
-import { getFirebaseConfig, issueGuestToken } from './server/lib/firebaseAuth.ts';
+import {
+  fetchPlatformConfigFromFirestore,
+  getFirebaseConfig,
+  issueGuestToken,
+} from './server/lib/firebaseAuth.ts';
 import { isGeminiConfigured } from './server/lib/geminiClient.ts';
+import { adminRouter } from './server/routes/adminRoutes.ts';
 import { aiRouter } from './server/routes/aiRoutes.ts';
 import { documentRouter } from './server/routes/documentRoutes.ts';
 
@@ -19,21 +24,37 @@ app.use((_req, res, next) => {
 
 app.use(express.json({ limit: '15mb' }));
 
-app.get('/api/health', (_req: Request, res: Response) => {
+app.get('/api/health', async (_req: Request, res: Response) => {
   const fb = getFirebaseConfig();
+  const platform = await fetchPlatformConfigFromFirestore();
   res.json({
     ok: true,
     geminiConfigured: isGeminiConfigured(),
     firebaseConfigured: Boolean(fb?.projectId),
+    maintenanceMode: platform.maintenanceMode,
   });
 });
 
-app.post('/api/auth/guest', (_req: Request, res: Response) => {
+app.get('/api/platform-status', async (_req: Request, res: Response) => {
+  const platform = await fetchPlatformConfigFromFirestore();
+  res.json(platform);
+});
+
+app.post('/api/auth/guest', async (_req: Request, res: Response) => {
+  const platform = await fetchPlatformConfigFromFirestore();
+  if (platform.maintenanceMode) {
+    res.status(503).json({
+      error: 'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+      code: 'MAINTENANCE_MODE',
+    });
+    return;
+  }
   res.json(issueGuestToken());
 });
 
 app.use('/api/documents', documentRouter);
 app.use('/api/ai', aiRouter);
+app.use('/api/admin', adminRouter);
 
 app.use('/api', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found.' });

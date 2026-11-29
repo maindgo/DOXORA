@@ -9,8 +9,14 @@ interface AuthPageProps {
 }
 
 export function AuthPage({ mode, onNavigate }: AuthPageProps) {
-  const { signInWithGoogle, signInWithEmail, signUpWithEmail, enterGuestMode, configStatus } =
-    useAuth();
+  const {
+    signInWithGoogle,
+    signInWithEmail,
+    signUpWithEmail,
+    enterGuestMode,
+    configStatus,
+    platformConfig,
+  } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -116,6 +122,16 @@ export function AuthPage({ mode, onNavigate }: AuthPageProps) {
           </p>
         </div>
 
+        {platformConfig.maintenanceMode && (
+          <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+            <p className="font-semibold">Scheduled Maintenance Active</p>
+            <p>
+              Standard user and guest access is temporarily paused. Only verified platform
+              administrators can access the console during maintenance.
+            </p>
+          </div>
+        )}
+
         {!configStatus.firebaseConfigured && (
           <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 text-xs text-amber-900 dark:text-amber-200 space-y-1">
             <p className="font-semibold">Firebase setup pending</p>
@@ -161,19 +177,23 @@ export function AuthPage({ mode, onNavigate }: AuthPageProps) {
             <span>{busy ? 'Connecting...' : 'Continue with Google'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleGuest}
-            disabled={busy}
-            className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-[#111827] dark:text-white text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <UserCheck className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
-            <span>Continue as Guest</span>
-          </button>
-          <p className="text-[11px] text-center text-[#64748B] dark:text-slate-400">
-            Guest Mode lets you upload, chat, summarise, and use PDF tools right away in this
-            browser session.
-          </p>
+          {!platformConfig.maintenanceMode && (
+            <>
+              <button
+                type="button"
+                onClick={handleGuest}
+                disabled={busy}
+                className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-[#111827] dark:text-white text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <UserCheck className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA]" />
+                <span>Continue as Guest</span>
+              </button>
+              <p className="text-[11px] text-center text-[#64748B] dark:text-slate-400">
+                Guest Mode lets you upload, chat, summarise, and use PDF tools right away in this
+                browser session.
+              </p>
+            </>
+          )}
         </div>
 
         <div className="relative flex items-center justify-center">

@@ -5,15 +5,26 @@ import type { NextFunction, Request, Response } from 'express';
 import { getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
+export const PRIMARY_ADMIN_EMAIL = 'maind.go2000@gmail.com';
+
 export interface AuthenticatedUser {
   uid: string;
   email: string;
   emailVerified: boolean;
   isGuest?: boolean;
+  isAdmin?: boolean;
 }
 
 export interface AuthenticatedRequest extends Request {
   authUser?: AuthenticatedUser;
+}
+
+export interface ServerPlatformConfig {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  phase2Visible: boolean;
 }
 
 interface FirebaseAppletConfig {
@@ -24,7 +35,22 @@ interface FirebaseAppletConfig {
 let cachedConfig: FirebaseAppletConfig | null = null;
 const EPHEMERAL_GUEST_SECRET = crypto.randomBytes(32).toString('hex');
 const guestRateMap = new Map<string, { count: number; resetAt: number }>();
+const activeGuestSessions = new Map<string, { createdAt: number; lastSeenAt: number; expiresAt: number }>();
+let totalGuestSessionsIssued = 0;
 const GUEST_HOURLY_LIMIT = 40;
+
+let cachedPlatformConfig: { value: ServerPlatformConfig; fetchedAt: number } | null = null;
+const PLATFORM_CONFIG_TTL_MS = 4000;
+
+const DEFAULT_SERVER_CONFIG: ServerPlatformConfig = {
+  maintenanceMode: false,
+  maintenanceMessage:
+    'MAINDGO is currently undergoing scheduled maintenance to improve your experience. We are working to bring you a better, faster and more reliable platform.',
+  announcementEnabled: true,
+  announcementText:
+    'NEW UPDATE COMING SOON! IF YOU HAVE ANY SUGGESTIONS OR COMPLAINTS ABOUT THE APP, YOU CAN CONTACT US AT support.maindgo@gmail.com. FEEL FREE TO SHARE YOUR OPINIONS WITH US. WE APPRECIATE YOUR SUGGESTIONS!',
+  phase2Visible: true,
+};
 
 function getGuestSigningSecret(): string {
   return process.env.GUEST_SESSION_SECRET?.trim() || EPHEMERAL_GUEST_SECRET;
@@ -32,16 +58,41 @@ function getGuestSigningSecret(): string {
 
 export function issueGuestToken(): { guestToken: string; guestId: string; expiresAt: number } {
   const guestId = `guest_${crypto.randomBytes(8).toString('hex')}`;
-  const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const expiresAt = now + 24 * 60 * 60 * 1000;
   const payload = `${guestId}.${expiresAt}`;
   const sig = crypto
     .createHmac('sha256', getGuestSigningSecret())
     .update(payload)
     .digest('hex');
+
+  activeGuestSessions.set(guestId, { createdAt: now, lastSeenAt: now, expiresAt });
+  totalGuestSessionsIssued += 1;
+  pruneExpiredGuests(now);
+
   return {
     guestToken: `dx_guest_${payload}.${sig}`,
     guestId,
     expiresAt,
+  };
+}
+
+function pruneExpiredGuests(now = Date.now()): void {
+  for (const [id, info] of activeGuestSessions.entries()) {
+    if (info.expiresAt <= now) {
+      activeGuestSessions.delete(id);
+    }
+  }
+}
+
+export function getGuestSessionMetrics(): {
+  activeGuestCount: number;
+  totalGuestSessionsIssued: number;
+} {
+  pruneExpiredGuests();
+  return {
+    activeGuestCount: activeGuestSessions.size,
+    totalGuestSessionsIssued,
   };
 }
 
@@ -63,6 +114,13 @@ function verifyGuestToken(token: string): { uid: string } | null {
   const a = Buffer.from(providedSig, 'utf-8');
   const b = Buffer.from(expectedSig, 'utf-8');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
+  const existing = activeGuestSessions.get(guestId);
+  activeGuestSessions.set(guestId, {
+    createdAt: existing?.createdAt ?? Date.now(),
+    lastSeenAt: Date.now(),
+    expiresAt: exp,
+  });
 
   return { uid: guestId };
 }
@@ -98,6 +156,149 @@ export function getFirebaseConfig(): FirebaseAppletConfig | null {
   }
 }
 
+function getFirestoreRestBaseUrl(): string | null {
+  const cfg = getFirebaseConfig();
+  if (!cfg?.projectId) return null;
+  const dbId = cfg.firestoreDatabaseId || '(default)';
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/${encodeURIComponent(dbId)}/documents`;
+}
+
+interface FirestoreRestField {
+  booleanValue?: boolean;
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+}
+
+function readRestBool(fields: Record<string, FirestoreRestField> | undefined, key: string, fallback: boolean): boolean {
+  const val = fields?.[key]?.booleanValue;
+  return typeof val === 'boolean' ? val : fallback;
+}
+
+function readRestString(fields: Record<string, FirestoreRestField> | undefined, key: string, fallback: string): string {
+  const val = fields?.[key]?.stringValue;
+  return typeof val === 'string' ? val : fallback;
+}
+
+function readRestNumber(fields: Record<string, FirestoreRestField> | undefined, key: string, fallback: number): number {
+  const entry = fields?.[key];
+  if (!entry) return fallback;
+  if (typeof entry.doubleValue === 'number') return entry.doubleValue;
+  if (typeof entry.integerValue === 'string') {
+    const num = Number(entry.integerValue);
+    return Number.isFinite(num) ? num : fallback;
+  }
+  return fallback;
+}
+
+export function invalidatePlatformConfigCache(): void {
+  cachedPlatformConfig = null;
+}
+
+export async function fetchPlatformConfigFromFirestore(): Promise<ServerPlatformConfig> {
+  const now = Date.now();
+  if (cachedPlatformConfig && now - cachedPlatformConfig.fetchedAt < PLATFORM_CONFIG_TTL_MS) {
+    return cachedPlatformConfig.value;
+  }
+
+  const baseUrl = getFirestoreRestBaseUrl();
+  if (!baseUrl) return DEFAULT_SERVER_CONFIG;
+
+  try {
+    const res = await fetch(`${baseUrl}/system/platformConfig`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      return DEFAULT_SERVER_CONFIG;
+    }
+    const json = (await res.json()) as { fields?: Record<string, FirestoreRestField> };
+    const fields = json.fields;
+    const value: ServerPlatformConfig = {
+      maintenanceMode: readRestBool(fields, 'maintenanceMode', false),
+      maintenanceMessage: readRestString(
+        fields,
+        'maintenanceMessage',
+        DEFAULT_SERVER_CONFIG.maintenanceMessage,
+      ),
+      announcementEnabled: readRestBool(fields, 'announcementEnabled', true),
+      announcementText: readRestString(
+        fields,
+        'announcementText',
+        DEFAULT_SERVER_CONFIG.announcementText,
+      ),
+      phase2Visible: readRestBool(fields, 'phase2Visible', true),
+    };
+    cachedPlatformConfig = { value, fetchedAt: now };
+    return value;
+  } catch {
+    return DEFAULT_SERVER_CONFIG;
+  }
+}
+
+async function checkAdminDocExists(uid: string, idToken: string): Promise<boolean> {
+  const baseUrl = getFirestoreRestBaseUrl();
+  if (!baseUrl) return false;
+  try {
+    const res = await fetch(`${baseUrl}/admins/${encodeURIComponent(uid)}`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function checkUserAccountRestriction(
+  uid: string,
+  idToken: string,
+): Promise<{ restricted: boolean; reason?: string }> {
+  const baseUrl = getFirestoreRestBaseUrl();
+  if (!baseUrl) return { restricted: false };
+  try {
+    const res = await fetch(`${baseUrl}/users/${encodeURIComponent(uid)}`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+    if (!res.ok) return { restricted: false };
+    const json = (await res.json()) as { fields?: Record<string, FirestoreRestField> };
+    const fields = json.fields;
+    const isDeactivated = readRestBool(fields, 'isDeactivated', false);
+    const status = readRestString(fields, 'accountStatus', 'active');
+    const restrictedUntilMs = readRestNumber(fields, 'restrictedUntilMs', 0);
+    const reason = readRestString(fields, 'moderationReason', '');
+
+    if (isDeactivated) {
+      return {
+        restricted: true,
+        reason: reason || 'Your account has been deactivated by an administrator.',
+      };
+    }
+    if (status === 'permanently_blocked') {
+      return {
+        restricted: true,
+        reason: reason || 'Your account has been permanently blocked for policy violations.',
+      };
+    }
+    if (status === 'temporary_block' && restrictedUntilMs > Date.now()) {
+      return {
+        restricted: true,
+        reason: reason || 'Your account is temporarily restricted by an administrator.',
+      };
+    }
+    return { restricted: false };
+  } catch {
+    return { restricted: false };
+  }
+}
+
 function getAdminApp(): App | null {
   const config = getFirebaseConfig();
   if (!config?.projectId) return null;
@@ -126,9 +327,22 @@ export async function requireFirebaseAuth(
   if (token.startsWith('dx_guest_')) {
     const verifiedGuest = verifyGuestToken(token);
     if (!verifiedGuest) {
-      res.status(401).json({ error: 'Guest session expired. Please restart Guest Mode.' });
+      res.status(401).json({
+        error: 'Guest session expired. Refreshing guest session.',
+        code: 'GUEST_TOKEN_EXPIRED',
+      });
       return;
     }
+
+    const platformCfg = await fetchPlatformConfigFromFirestore();
+    if (platformCfg.maintenanceMode) {
+      res.status(503).json({
+        error: 'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+        code: 'MAINTENANCE_MODE',
+      });
+      return;
+    }
+
     if (!checkGuestRateLimit(verifiedGuest.uid)) {
       res.status(429).json({
         error: 'Guest hourly AI request limit reached. Sign in with Google for higher limits.',
@@ -140,6 +354,7 @@ export async function requireFirebaseAuth(
       email: 'guest@doxora.local',
       emailVerified: true,
       isGuest: true,
+      isAdmin: false,
     };
     next();
     return;
@@ -156,18 +371,79 @@ export async function requireFirebaseAuth(
 
   try {
     const decoded = await getAuth(app).verifyIdToken(token);
-    if (!decoded.email_verified) {
-      res.status(403).json({ error: 'Please verify your email address before accessing AI tools.' });
+    const provider = (decoded.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider;
+    const isFirebaseAnon = provider === 'anonymous';
+
+    if (isFirebaseAnon) {
+      const platformCfg = await fetchPlatformConfigFromFirestore();
+      if (platformCfg.maintenanceMode) {
+        res.status(503).json({
+          error: 'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+          code: 'MAINTENANCE_MODE',
+        });
+        return;
+      }
+      req.authUser = {
+        uid: decoded.uid,
+        email: 'guest@doxora.local',
+        emailVerified: true,
+        isGuest: true,
+        isAdmin: false,
+      };
+      next();
       return;
     }
+
+    if (!decoded.email_verified) {
+      res.status(403).json({ error: 'Please verify your email address before accessing DOXORA tools.' });
+      return;
+    }
+
+    const email = (decoded.email ?? '').toLowerCase();
+    const isPrimaryAdmin = email === PRIMARY_ADMIN_EMAIL && Boolean(decoded.email_verified);
+    const isAdminRecord = isPrimaryAdmin || (await checkAdminDocExists(decoded.uid, token));
+
+    if (!isAdminRecord) {
+      const platformCfg = await fetchPlatformConfigFromFirestore();
+      if (platformCfg.maintenanceMode) {
+        res.status(503).json({
+          error: 'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+          code: 'MAINTENANCE_MODE',
+        });
+        return;
+      }
+
+      const restriction = await checkUserAccountRestriction(decoded.uid, token);
+      if (restriction.restricted) {
+        res.status(403).json({
+          error: restriction.reason || 'Your account access has been restricted.',
+          code: 'ACCOUNT_RESTRICTED',
+        });
+        return;
+      }
+    }
+
     req.authUser = {
       uid: decoded.uid,
       email: decoded.email ?? '',
       emailVerified: Boolean(decoded.email_verified),
       isGuest: false,
+      isAdmin: isAdminRecord,
     };
     next();
   } catch {
     res.status(401).json({ error: 'Your session has expired or is invalid. Please sign in again.' });
   }
+}
+
+export function requireAdminAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (!req.authUser || req.authUser.isGuest || !req.authUser.isAdmin) {
+    res.status(403).json({ error: 'Administrator privileges required.' });
+    return;
+  }
+  next();
 }

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   deleteUser,
@@ -25,10 +25,12 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { deleteObject, ref } from 'firebase/storage';
-import { setGuestTokenGetter } from '../lib/apiClient';
+import { apiGetJson, setGuestTokenGetter, setGuestTokenRefresher } from '../lib/apiClient';
 import {
   auth,
+  authPersistenceReady,
   db,
+  formatFriendlyAuthError,
   googleProvider,
   handleFirestoreError,
   isFirebaseConfigured,
@@ -37,21 +39,30 @@ import {
   testFirestoreConnection,
 } from '../lib/firebase';
 import {
+  DEFAULT_ANNOUNCEMENT_TEXT,
+  DEFAULT_MAINTENANCE_MESSAGE,
   PLAN_CONFIGS,
+  PRIMARY_ADMIN_EMAIL,
   type ActivityActionType,
   type ActivityLog,
   type DocumentRecord,
   type FolderRecord,
   type PlanTierId,
+  type PlatformConfig,
+  type PublicNotice,
   type SavedArtifact,
   type SavedArtifactKind,
+  type UserNotification,
   type UserProfile,
   createSafeId,
 } from '../types/doxora';
 
+const GUEST_STORAGE_KEY = 'doxora_guest_session_v1';
+
 interface GuestSessionState {
   guestId: string;
   guestToken: string;
+  expiresAt: number;
   profile: UserProfile;
   documents: DocumentRecord[];
   folders: FolderRecord[];
@@ -59,14 +70,73 @@ interface GuestSessionState {
   drafts: SavedArtifact[];
 }
 
+export interface AccountRestrictionState {
+  blocked: boolean;
+  kind: 'none' | 'deactivated' | 'temporary_block' | 'permanently_blocked';
+  reason: string;
+  restrictedUntilMs: number;
+  hasWarning: boolean;
+  warningMessage: string;
+}
+
+const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
+  id: 'platformConfig',
+  maintenanceMode: false,
+  maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
+  announcementEnabled: true,
+  announcementText: DEFAULT_ANNOUNCEMENT_TEXT,
+  phase2Visible: true,
+  updatedByUid: '',
+  updatedAt: null,
+};
+
+function loadPersistedGuestSession(): GuestSessionState | null {
+  try {
+    const raw =
+      window.localStorage.getItem(GUEST_STORAGE_KEY) ||
+      window.sessionStorage.getItem(GUEST_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GuestSessionState;
+    if (!parsed?.guestId || !parsed?.guestToken || !parsed?.profile) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedGuestSession(session: GuestSessionState | null): void {
+  try {
+    if (!session) {
+      window.localStorage.removeItem(GUEST_STORAGE_KEY);
+      window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
+      return;
+    }
+    const serialized = JSON.stringify(session);
+    try {
+      window.localStorage.setItem(GUEST_STORAGE_KEY, serialized);
+    } catch {
+      window.sessionStorage.setItem(GUEST_STORAGE_KEY, serialized);
+    }
+  } catch {
+    // ignore quota/storage errors in restricted contexts
+  }
+}
+
 interface AuthContextValue {
   firebaseUser: User | null;
   isGuest: boolean;
+  isAdmin: boolean;
+  adminVerified: boolean;
   profile: UserProfile | null;
   documents: DocumentRecord[];
   folders: FolderRecord[];
   activities: ActivityLog[];
   drafts: SavedArtifact[];
+  notifications: UserNotification[];
+  publicNotices: PublicNotice[];
+  unreadNotificationCount: number;
+  platformConfig: PlatformConfig;
+  accountRestriction: AccountRestrictionState;
   loading: boolean;
   authReady: boolean;
   configStatus: {
@@ -80,6 +150,7 @@ interface AuthContextValue {
   signUpWithEmail: (name: string, email: string, password: string) => Promise<void>;
   enterGuestMode: () => Promise<void>;
   logout: () => Promise<void>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
   logActivity: (
     actionType: ActivityActionType,
     title: string,
@@ -117,15 +188,21 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const initialGuest = useMemo(() => loadPersistedGuestSession(), []);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [guestSession, setGuestSession] = useState<GuestSessionState | null>(null);
-  const guestTokenRef = useRef<string | null>(null);
+  const [guestSession, setGuestSession] = useState<GuestSessionState | null>(initialGuest);
+  const guestTokenRef = useRef<string | null>(initialGuest?.guestToken ?? null);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [folders, setFolders] = useState<FolderRecord[]>([]);
   const [activities, setActivities] = useState<ActivityLog[]>([]);
   const [drafts, setDrafts] = useState<SavedArtifact[]>([]);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [publicNotices, setPublicNotices] = useState<PublicNotice[]>([]);
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
+  const [adminVerified, setAdminVerified] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [authReady, setAuthReady] = useState(false);
   const [configStatus, setConfigStatus] = useState({
@@ -135,18 +212,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     firestoreMessage: undefined as string | undefined,
   });
 
+  // Sync guest session to browser storage on changes
   useEffect(() => {
-    setGuestTokenGetter(() => guestTokenRef.current);
-    return () => setGuestTokenGetter(null);
+    guestTokenRef.current = guestSession?.guestToken ?? null;
+    savePersistedGuestSession(guestSession);
+  }, [guestSession]);
+
+  const refreshGuestSessionToken = useCallback(async (): Promise<string | null> => {
+    try {
+      const res = await fetch('/api/auth/guest', { method: 'POST' });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { guestToken: string; guestId: string; expiresAt: number };
+      guestTokenRef.current = data.guestToken;
+      setGuestSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              guestToken: data.guestToken,
+              expiresAt: data.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
+            }
+          : prev,
+      );
+      return data.guestToken;
+    } catch {
+      return null;
+    }
   }, []);
 
   useEffect(() => {
+    setGuestTokenGetter(() => guestTokenRef.current);
+    setGuestTokenRefresher(() => refreshGuestSessionToken());
+    return () => {
+      setGuestTokenGetter(null);
+      setGuestTokenRefresher(null);
+    };
+  }, [refreshGuestSessionToken]);
+
+  // Initial health & platform status check
+  useEffect(() => {
     void (async () => {
       try {
-        const [healthRes, fbTest] = await Promise.all([
+        const [healthRes, platformRes, fbTest] = await Promise.all([
           fetch('/api/health')
             .then((r) => r.json())
             .catch(() => ({ geminiConfigured: false, firebaseConfigured: isFirebaseConfigured })),
+          fetch('/api/platform-status')
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
           testFirestoreConnection(),
         ]);
         setConfigStatus({
@@ -155,76 +267,253 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           firestoreConnected: fbTest.ok,
           firestoreMessage: fbTest.message,
         });
+        if (platformRes) {
+          setPlatformConfig((prev) => ({
+            ...prev,
+            ...platformRes,
+            id: 'platformConfig',
+          }));
+        }
       } catch {
         // ignore startup check failures
       }
     })();
   }, []);
 
+  // Subscribe to global non-PII platformConfig in Firestore
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
-      setLoading(false);
-      setAuthReady(true);
-      return;
-    }
-
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
-      if (!user) {
-        if (!guestTokenRef.current) {
-          setProfile(null);
-          setDocuments([]);
-          setFolders([]);
-          setActivities([]);
-          setDrafts([]);
+    if (!isFirebaseConfigured || !db) return;
+    const unsubConfig = onSnapshot(
+      doc(db, 'system', 'platformConfig'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as PlatformConfig;
+          setPlatformConfig({
+            ...DEFAULT_PLATFORM_CONFIG,
+            ...data,
+            id: 'platformConfig',
+          });
         }
-        setLoading(false);
-        return;
-      }
-
-      // Leaving guest mode once Firebase user signs in
-      guestTokenRef.current = null;
-      setGuestSession(null);
-
-      if (!user.emailVerified) {
-        setLoading(false);
-        return;
-      }
-
-      try {
-        const userRef = doc(db, 'users', user.uid);
-        const snap = await getDoc(userRef);
-        if (!snap.exists()) {
-          const freePlan = PLAN_CONFIGS.free;
-          const newProfile = {
-            uid: user.uid,
-            email: user.email || '',
-            displayName: (user.displayName || user.email?.split('@')[0] || 'DOXORA User').slice(0, 120),
-            photoURL: user.photoURL || '',
-            plan: 'free' as PlanTierId,
-            storageUsedBytes: 0,
-            storageLimitBytes: freePlan.storageLimitBytes,
-            aiRequestsUsed: 0,
-            aiRequestsLimit: freePlan.aiRequestsLimit,
-            themePreference: 'light' as const,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          await setDoc(userRef, newProfile);
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-      }
-      setLoading(false);
-    });
-
-    return () => unsub();
+      },
+      () => {
+        // Ignore read error if offline; /api/platform-status provides fallback
+      },
+    );
+    return () => unsubConfig();
   }, []);
 
-  // Subscribe to Firestore when signed in via Firebase
+  // Firebase Auth initialization & persistence
   useEffect(() => {
-    if (!isFirebaseConfigured || !db || !firebaseUser || !firebaseUser.emailVerified) {
+    let active = true;
+    let unsub: (() => void) | undefined;
+
+    void (async () => {
+      if (!isFirebaseConfigured || !auth) {
+        if (active) {
+          setLoading(false);
+          setAuthReady(true);
+        }
+        return;
+      }
+
+      await authPersistenceReady;
+      if (!active) return;
+
+      unsub = onAuthStateChanged(auth, async (user) => {
+        if (!active) return;
+        setFirebaseUser(user);
+
+        if (!user) {
+          setAdminVerified(false);
+          if (!guestTokenRef.current) {
+            setProfile(null);
+            setDocuments([]);
+            setFolders([]);
+            setActivities([]);
+            setDrafts([]);
+            setNotifications([]);
+            setPublicNotices([]);
+          }
+          setAuthReady(true);
+          setLoading(false);
+          return;
+        }
+
+        // If Firebase Anonymous user is signed in, reconcile with Guest Mode cleanly
+        if (user.isAnonymous) {
+          setAdminVerified(false);
+          if (!guestTokenRef.current) {
+            try {
+              const res = await fetch('/api/auth/guest', { method: 'POST' });
+              if (res.ok) {
+                const data = (await res.json()) as {
+                  guestToken: string;
+                  guestId: string;
+                  expiresAt: number;
+                };
+                guestTokenRef.current = data.guestToken;
+                const now = new Date();
+                setGuestSession({
+                  guestId: data.guestId,
+                  guestToken: data.guestToken,
+                  expiresAt: data.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
+                  profile: {
+                    uid: data.guestId,
+                    email: 'Guest Session (Local)',
+                    displayName: 'Guest User',
+                    plan: 'free',
+                    storageUsedBytes: 0,
+                    storageLimitBytes: PLAN_CONFIGS.free.storageLimitBytes,
+                    aiRequestsUsed: 0,
+                    aiRequestsLimit: 40,
+                    themePreference: 'light',
+                    accountStatus: 'active',
+                    createdAt: now,
+                    updatedAt: now,
+                  },
+                  documents: [],
+                  folders: [],
+                  activities: [],
+                  drafts: [],
+                });
+              }
+            } catch {
+              // ignore network fallback error
+            }
+          }
+          setAuthReady(true);
+          setLoading(false);
+          return;
+        }
+
+        // Signed-in non-anonymous user: if unverified email, don't clear active guest session automatically unless verified
+        if (!user.emailVerified) {
+          setAdminVerified(false);
+          setAuthReady(true);
+          setLoading(false);
+          return;
+        }
+
+        // Verified Firebase user: exit guest mode cleanly
+        guestTokenRef.current = null;
+        setGuestSession(null);
+
+        const isPrimaryAdminEmail =
+          (user.email || '').toLowerCase() === PRIMARY_ADMIN_EMAIL && user.emailVerified;
+
+        // Server-side admin check
+        let serverAdminOk = false;
+        try {
+          const adminRes = await apiGetJson<{ isAdmin: boolean }>('/api/admin/session');
+          serverAdminOk = Boolean(adminRes?.isAdmin);
+        } catch {
+          serverAdminOk = false;
+        }
+        if (active) {
+          setAdminVerified(serverAdminOk);
+        }
+
+        try {
+          const userRef = doc(db, 'users', user.uid);
+          const snap = await getDoc(userRef);
+          if (!snap.exists()) {
+            const freePlan = PLAN_CONFIGS.free;
+            const newProfile = {
+              uid: user.uid,
+              email: user.email || '',
+              displayName: (
+                user.displayName ||
+                user.email?.split('@')[0] ||
+                'DOXORA User'
+              ).slice(0, 120),
+              photoURL: user.photoURL || '',
+              plan: 'free' as PlanTierId,
+              storageUsedBytes: 0,
+              storageLimitBytes: freePlan.storageLimitBytes,
+              aiRequestsUsed: 0,
+              aiRequestsLimit: freePlan.aiRequestsLimit,
+              themePreference: 'light' as const,
+              accountStatus: 'active' as const,
+              isDeactivated: false,
+              lastActiveAt: serverTimestamp(),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            };
+            await setDoc(userRef, newProfile);
+          } else {
+            // Update lastActiveAt gently when allowed
+            try {
+              await updateDoc(userRef, {
+                lastActiveAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } catch {
+              // ignore if restricted or in maintenance
+            }
+          }
+
+          if (isPrimaryAdminEmail || serverAdminOk) {
+            try {
+              const adminDocRef = doc(db, 'admins', user.uid);
+              const adminSnap = await getDoc(adminDocRef);
+              if (!adminSnap.exists()) {
+                await setDoc(adminDocRef, {
+                  uid: user.uid,
+                  email: user.email || PRIMARY_ADMIN_EMAIL,
+                  role: 'super_admin',
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              const configRef = doc(db, 'system', 'platformConfig');
+              const configSnap = await getDoc(configRef);
+              if (!configSnap.exists()) {
+                await setDoc(configRef, {
+                  id: 'platformConfig',
+                  maintenanceMode: false,
+                  maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
+                  announcementEnabled: true,
+                  announcementText: DEFAULT_ANNOUNCEMENT_TEXT,
+                  phase2Visible: true,
+                  updatedByUid: user.uid,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              await updateDoc(userRef, {
+                role: 'admin',
+                updatedAt: serverTimestamp(),
+              });
+              if (active) setAdminVerified(true);
+            } catch {
+              // ignore bootstrap error if offline
+            }
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+        }
+
+        if (active) {
+          setAuthReady(true);
+          setLoading(false);
+        }
+      });
+    })();
+
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, []);
+
+  // Subscribe to user's Firestore collections when signed in via verified Firebase Auth
+  useEffect(() => {
+    if (
+      !isFirebaseConfigured ||
+      !db ||
+      !firebaseUser ||
+      firebaseUser.isAnonymous ||
+      !firebaseUser.emailVerified
+    ) {
       return;
     }
 
@@ -295,82 +584,277 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/drafts`),
     );
 
+    const notifQuery = query(
+      collection(db, 'users', uid, 'notifications'),
+      where('recipientUid', '==', uid),
+    );
+    const unsubNotifs = onSnapshot(
+      notifQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as UserNotification);
+        rows.sort((a, b) => {
+          const ta = (a.createdAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+          const tb = (b.createdAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+          return tb - ta;
+        });
+        setNotifications(rows);
+      },
+      () => {
+        // ignore if notifications subcollection not yet queried
+      },
+    );
+
+    const noticesQuery = query(collection(db, 'publicNotices'), where('active', '==', true));
+    const unsubNotices = onSnapshot(
+      noticesQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as PublicNotice);
+        rows.sort((a, b) => {
+          const ta = (a.createdAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+          const tb = (b.createdAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+          return tb - ta;
+        });
+        setPublicNotices(rows);
+      },
+      () => {
+        // ignore public notices error
+      },
+    );
+
     return () => {
       unsubProfile();
       unsubDocs();
       unsubFolders();
       unsubActs();
       unsubDrafts();
+      unsubNotifs();
+      unsubNotices();
     };
   }, [firebaseUser]);
 
-  const isGuest = Boolean(guestSession && !firebaseUser);
-  const activeProfile = isGuest ? guestSession!.profile : profile;
-  const activeDocuments = isGuest ? guestSession!.documents : documents;
-  const activeFolders = isGuest ? guestSession!.folders : folders;
-  const activeActivities = isGuest ? guestSession!.activities : activities;
-  const activeDrafts = isGuest ? guestSession!.drafts : drafts;
+  const isGuest = Boolean(
+    (guestSession && (!firebaseUser || firebaseUser.isAnonymous || !firebaseUser.emailVerified)) ||
+      firebaseUser?.isAnonymous,
+  );
+  const isAdmin = Boolean(
+    !isGuest &&
+      firebaseUser?.emailVerified &&
+      adminVerified &&
+      ((firebaseUser.email || '').toLowerCase() === PRIMARY_ADMIN_EMAIL || profile?.role === 'admin'),
+  );
+
+  const activeProfile = isGuest ? guestSession?.profile ?? null : profile;
+  const activeDocuments = isGuest ? guestSession?.documents ?? [] : documents;
+  const activeFolders = isGuest ? guestSession?.folders ?? [] : folders;
+  const activeActivities = isGuest ? guestSession?.activities ?? [] : activities;
+  const activeDrafts = isGuest ? guestSession?.drafts ?? [] : drafts;
+
+  const accountRestriction: AccountRestrictionState = useMemo(() => {
+    if (isGuest || isAdmin || !profile) {
+      return {
+        blocked: false,
+        kind: 'none',
+        reason: '',
+        restrictedUntilMs: 0,
+        hasWarning: false,
+        warningMessage: '',
+      };
+    }
+
+    const latestWarning = notifications.find((n) => n.category === 'warning' && !n.isRead);
+    const hasWarning =
+      profile.accountStatus === 'warning_issued' || Boolean(latestWarning);
+    const warningMessage =
+      latestWarning?.body ||
+      (profile.accountStatus === 'warning_issued' ? profile.moderationReason || '' : '');
+
+    if (profile.isDeactivated) {
+      return {
+        blocked: true,
+        kind: 'deactivated',
+        reason:
+          profile.moderationReason ||
+          'Your account has been deactivated by an administrator.',
+        restrictedUntilMs: 0,
+        hasWarning,
+        warningMessage,
+      };
+    }
+
+    if (profile.accountStatus === 'permanently_blocked') {
+      return {
+        blocked: true,
+        kind: 'permanently_blocked',
+        reason:
+          profile.moderationReason ||
+          'Your account has been permanently blocked after administrative review.',
+        restrictedUntilMs: 0,
+        hasWarning,
+        warningMessage,
+      };
+    }
+
+    if (
+      profile.accountStatus === 'temporary_block' &&
+      (profile.restrictedUntilMs ?? 0) > Date.now()
+    ) {
+      return {
+        blocked: true,
+        kind: 'temporary_block',
+        reason:
+          profile.moderationReason ||
+          'Your account is temporarily restricted pending review.',
+        restrictedUntilMs: profile.restrictedUntilMs ?? 0,
+        hasWarning,
+        warningMessage,
+      };
+    }
+
+    return {
+      blocked: false,
+      kind: 'none',
+      reason: '',
+      restrictedUntilMs: 0,
+      hasWarning,
+      warningMessage,
+    };
+  }, [isAdmin, isGuest, notifications, profile]);
+
+  const unreadNotificationCount = useMemo(
+    () => notifications.filter((n) => !n.isRead).length,
+    [notifications],
+  );
 
   const signInWithGoogle = async () => {
-    if (!auth) throw new Error('Firebase Auth is not configured.');
-    await signInWithPopup(auth, googleProvider);
+    if (!auth) throw new Error('Cloud sign-in is not configured yet. Use Guest Mode instead.');
+    try {
+      await authPersistenceReady;
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      throw new Error(formatFriendlyAuthError(err));
+    }
   };
 
   const signInWithEmail = async (email: string, password: string) => {
-    if (!auth) throw new Error('Firebase Auth is not configured.');
-    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-    if (!cred.user.emailVerified) {
-      await sendEmailVerification(cred.user);
-      throw new Error('Verification email sent. Please verify your email address and sign in again.');
+    if (!auth) throw new Error('Cloud sign-in is not configured yet. Use Guest Mode instead.');
+    try {
+      await authPersistenceReady;
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (!cred.user.emailVerified) {
+        await sendEmailVerification(cred.user);
+        throw new Error(
+          'A verification link was sent to your email. Please verify your email address before signing in.',
+        );
+      }
+    } catch (err) {
+      throw new Error(formatFriendlyAuthError(err));
     }
   };
 
   const signUpWithEmail = async (name: string, email: string, password: string) => {
-    if (!auth) throw new Error('Firebase Auth is not configured.');
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    if (name.trim()) {
-      await updateProfile(cred.user, { displayName: name.trim().slice(0, 120) });
+    if (!auth) throw new Error('Account registration is not configured yet. Use Guest Mode instead.');
+    try {
+      await authPersistenceReady;
+      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      if (name.trim()) {
+        await updateProfile(cred.user, { displayName: name.trim().slice(0, 120) });
+      }
+      await sendEmailVerification(cred.user);
+      throw new Error(
+        'Account created. A verification link was sent to your email—verify it, then sign in.',
+      );
+    } catch (err) {
+      throw new Error(formatFriendlyAuthError(err));
     }
-    await sendEmailVerification(cred.user);
-    throw new Error('Account created. A verification link was sent to your email—verify it, then sign in.');
   };
 
   const enterGuestMode = async () => {
-    const res = await fetch('/api/auth/guest', { method: 'POST' });
-    if (!res.ok) {
-      throw new Error('Unable to start Guest Mode session.');
+    try {
+      if (platformConfig.maintenanceMode) {
+        throw new Error(
+          'MAINDGO is currently undergoing scheduled maintenance. Please try again later.',
+        );
+      }
+
+      // Clear any stale non-verified Firebase user so it cannot clash with Guest Mode
+      if (auth?.currentUser && !auth.currentUser.isAnonymous && !auth.currentUser.emailVerified) {
+        try {
+          await signOut(auth);
+        } catch {
+          // ignore sign-out error
+        }
+      }
+
+      const res = await fetch('/api/auth/guest', { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as {
+        guestToken?: string;
+        guestId?: string;
+        expiresAt?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.guestToken || !data.guestId) {
+        throw new Error(data.error || 'Unable to start Guest Mode right now. Please try again.');
+      }
+
+      guestTokenRef.current = data.guestToken;
+      const now = new Date();
+      const nextSession: GuestSessionState = {
+        guestId: data.guestId,
+        guestToken: data.guestToken,
+        expiresAt: data.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
+        profile: {
+          uid: data.guestId,
+          email: 'Guest Session (Local)',
+          displayName: 'Guest User',
+          plan: 'free',
+          storageUsedBytes: 0,
+          storageLimitBytes: PLAN_CONFIGS.free.storageLimitBytes,
+          aiRequestsUsed: 0,
+          aiRequestsLimit: 40,
+          themePreference: 'light',
+          accountStatus: 'active',
+          createdAt: now,
+          updatedAt: now,
+        },
+        documents: [],
+        folders: [],
+        activities: [],
+        drafts: [],
+      };
+      savePersistedGuestSession(nextSession);
+      setGuestSession(nextSession);
+    } catch (err) {
+      throw new Error(formatFriendlyAuthError(err));
     }
-    const data = (await res.json()) as { guestToken: string; guestId: string };
-    guestTokenRef.current = data.guestToken;
-    const now = new Date();
-    setGuestSession({
-      guestId: data.guestId,
-      guestToken: data.guestToken,
-      profile: {
-        uid: data.guestId,
-        email: 'Guest Session (Local)',
-        displayName: 'Guest User',
-        plan: 'free',
-        storageUsedBytes: 0,
-        storageLimitBytes: PLAN_CONFIGS.free.storageLimitBytes,
-        aiRequestsUsed: 0,
-        aiRequestsLimit: 40,
-        themePreference: 'light',
-        createdAt: now,
-        updatedAt: now,
-      },
-      documents: [],
-      folders: [],
-      activities: [],
-      drafts: [],
-    });
   };
 
   const logout = async () => {
     guestTokenRef.current = null;
+    savePersistedGuestSession(null);
     setGuestSession(null);
+    setAdminVerified(false);
     if (auth && firebaseUser) {
-      await signOut(auth);
+      try {
+        await signOut(auth);
+      } catch {
+        // ignore signOut failure
+      }
+    }
+  };
+
+  const markNotificationRead = async (notificationId: string) => {
+    if (!firebaseUser || !db || isGuest) return;
+    try {
+      await updateDoc(doc(db, 'users', firebaseUser.uid, 'notifications', notificationId), {
+        isRead: true,
+        readAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `users/${firebaseUser.uid}/notifications/${notificationId}`,
+      );
     }
   };
 
@@ -446,6 +930,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await updateDoc(doc(db, 'users', firebaseUser.uid), {
         aiRequestsUsed: (profile.aiRequestsUsed || 0) + 1,
+        lastActiveAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -466,7 +951,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           profile: {
             ...prev.profile,
-            displayName: updates.displayName !== undefined ? updates.displayName.trim().slice(0, 120) || 'Guest User' : prev.profile.displayName,
+            displayName:
+              updates.displayName !== undefined
+                ? updates.displayName.trim().slice(0, 120) || 'Guest User'
+                : prev.profile.displayName,
             themePreference: updates.themePreference ?? prev.profile.themePreference,
             plan: nextPlan ? nextPlan.id : prev.profile.plan,
             storageLimitBytes: nextPlan ? nextPlan.storageLimitBytes : prev.profile.storageLimitBytes,
@@ -545,6 +1033,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       await updateDoc(doc(db, 'users', firebaseUser.uid), {
         storageUsedBytes: (profile?.storageUsedBytes ?? 0) + record.sizeBytes,
+        lastActiveAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -630,7 +1119,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               ...prev,
               folders: [
                 ...prev.folders,
-                { id, ownerId: prev.guestId, name: name.slice(0, 80), color, createdAt: now, updatedAt: now },
+                {
+                  id,
+                  ownerId: prev.guestId,
+                  name: name.slice(0, 80),
+                  color,
+                  createdAt: now,
+                  updatedAt: now,
+                },
               ],
             }
           : prev,
@@ -765,7 +1261,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await deleteDoc(doc(db, 'users', firebaseUser.uid, 'activities', activityId));
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `users/${firebaseUser.uid}/activities/${activityId}`);
+      handleFirestoreError(
+        err,
+        OperationType.DELETE,
+        `users/${firebaseUser.uid}/activities/${activityId}`,
+      );
     }
   };
 
@@ -806,9 +1306,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const subcollections = ['documents', 'folders', 'activities', 'drafts'] as const;
+    const subcollections = ['documents', 'folders', 'activities', 'drafts', 'notifications'] as const;
     for (const sub of subcollections) {
-      const q = query(collection(db, 'users', uid, sub), where('ownerId', '==', uid));
+      const field = sub === 'notifications' ? 'recipientUid' : 'ownerId';
+      const q = query(collection(db, 'users', uid, sub), where(field, '==', uid));
       const snap = await getDocs(q);
       const batch = writeBatch(db);
       snap.docs.forEach((d) => batch.delete(d.ref));
@@ -826,11 +1327,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         firebaseUser,
         isGuest,
+        isAdmin,
+        adminVerified,
         profile: activeProfile,
         documents: activeDocuments,
         folders: activeFolders,
         activities: activeActivities,
         drafts: activeDrafts,
+        notifications,
+        publicNotices,
+        unreadNotificationCount,
+        platformConfig,
+        accountRestriction,
         loading,
         authReady,
         configStatus,
@@ -839,6 +1347,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signUpWithEmail,
         enterGuestMode,
         logout,
+        markNotificationRead,
         logActivity,
         incrementAiUsage,
         updateUserProfileSettings,

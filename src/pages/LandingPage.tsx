@@ -55,16 +55,24 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
   const [featureImgFailed, setFeatureImgFailed] = useState(false);
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
   const [guestLoading, setGuestLoading] = useState(false);
+  const [guestError, setGuestError] = useState<string | null>(null);
 
-  const isSignedIn = Boolean(isGuest || firebaseUser?.emailVerified);
+  const isSignedIn = Boolean(isGuest || firebaseUser?.isAnonymous || firebaseUser?.emailVerified);
   const primaryCtaPath = isSignedIn ? '/app' : '/signup';
   const primaryCtaLabel = isSignedIn ? 'Open Workspace' : 'Get Started';
 
   const handleGuestLaunch = async () => {
+    setGuestError(null);
     setGuestLoading(true);
     try {
       await enterGuestMode();
       onNavigate('/app');
+    } catch (err) {
+      setGuestError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to launch Guest Mode right now. Please try again.',
+      );
     } finally {
       setGuestLoading(false);
     }
@@ -181,6 +189,15 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                   </button>
                 )}
               </div>
+
+              {guestError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-700 dark:text-red-300"
+                >
+                  {guestError}
+                </div>
+              )}
 
               <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#64748B] dark:text-slate-400">
                 <span>PDF, DOCX, TXT &amp; Images</span>

@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated user account, storage usage, AI quota, and preferences.",
+      "description": "Authenticated user account, storage usage, AI quota, preferences, and security status.",
       "type": "object",
       "properties": {
         "uid": {
@@ -44,6 +44,38 @@
           "type": "string",
           "enum": ["light", "dark", "system"]
         },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": [
+            "active",
+            "warning_issued",
+            "temporary_block",
+            "under_investigation",
+            "permanently_blocked"
+          ]
+        },
+        "isDeactivated": {
+          "type": "boolean"
+        },
+        "restrictedUntilMs": {
+          "type": "number"
+        },
+        "moderationReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastModerationAction": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -65,6 +97,321 @@
         "themePreference",
         "createdAt",
         "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator directory entry used by Firestore rules and backend verification.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Non-PII global platform maintenance mode, announcement banner, and Phase 2 visibility settings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "announcementEnabled": {
+          "type": "boolean"
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "phase2Visible": {
+          "type": "boolean"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "maintenanceMode",
+        "maintenanceMessage",
+        "announcementEnabled",
+        "announcementText",
+        "phase2Visible",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Private admin-to-user notification, warning, or direct message.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["individual", "announcement", "warning", "maintenance", "security_alert"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "recipientUid",
+        "category",
+        "title",
+        "body",
+        "senderUid",
+        "isRead",
+        "createdAt"
+      ]
+    },
+    "PublicNotice": {
+      "title": "PublicNotice",
+      "description": "Broadcast platform-wide announcement, maintenance notice, or security alert without PII.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["announcement", "maintenance", "security_alert"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "category", "title", "body", "active", "createdAt"]
+    },
+    "AdminMessage": {
+      "title": "AdminMessage",
+      "description": "Admin-only archive of sent individual and broadcast messages.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["individual", "broadcast"]
+        },
+        "recipientUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "recipientEmail": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "category": {
+          "type": "string",
+          "enum": ["individual", "announcement", "warning", "maintenance", "security_alert"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "senderUid",
+        "targetType",
+        "recipientUid",
+        "recipientEmail",
+        "category",
+        "title",
+        "body",
+        "createdAt"
+      ]
+    },
+    "SecurityLog": {
+      "title": "SecurityLog",
+      "description": "Immutable administrative security and moderation audit log.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "userEmail": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "adminId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminEmail": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "warning_issued",
+            "temporary_block",
+            "permanently_blocked",
+            "under_investigation",
+            "restored",
+            "activated",
+            "deactivated",
+            "maintenance_enabled",
+            "maintenance_disabled",
+            "message_sent",
+            "settings_updated"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "previousStatus": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "newStatus": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "durationHours": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userEmail",
+        "adminId",
+        "adminEmail",
+        "action",
+        "reason",
+        "previousStatus",
+        "newStatus",
+        "durationHours",
+        "createdAt"
       ]
     },
     "Folder": {
@@ -329,9 +676,33 @@
     }
   },
   "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Verified platform administrator records."
+    },
+    "/system/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Global non-PII platform configuration including maintenance mode and announcement banner."
+    },
+    "/publicNotices/{noticeId}": {
+      "schema": { "$ref": "#/entities/PublicNotice" },
+      "description": "Broadcast notices readable by authenticated users."
+    },
+    "/adminMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/AdminMessage" },
+      "description": "Admin-only history of sent individual and broadcast messages."
+    },
+    "/securityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SecurityLog" },
+      "description": "Immutable security and moderation audit log accessible only to admins."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user account profile, plan limits, and usage counters."
+      "description": "Private user account profile, plan limits, usage counters, and moderation state."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Private admin warnings and direct messages delivered to a user."
     },
     "/users/{userId}/folders/{folderId}": {
       "schema": { "$ref": "#/entities/Folder" },

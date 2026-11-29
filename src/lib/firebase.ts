@@ -1,5 +1,13 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  inMemoryPersistence,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -40,6 +48,7 @@ let app: FirebaseApp | null = null;
 let dbInstance: Firestore | null = null;
 let authInstance: Auth | null = null;
 let storageInstance: FirebaseStorage | null = null;
+let persistenceReadyPromise: Promise<void> = Promise.resolve();
 
 if (isFirebaseConfigured) {
   app = initializeApp(firebaseConfig);
@@ -47,6 +56,10 @@ if (isFirebaseConfigured) {
     ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
     : getFirestore(app);
   authInstance = getAuth(app);
+  persistenceReadyPromise = setPersistence(authInstance, browserLocalPersistence)
+    .catch(() => setPersistence(authInstance!, browserSessionPersistence))
+    .catch(() => setPersistence(authInstance!, inMemoryPersistence))
+    .catch(() => undefined);
   if (firebaseConfig.storageBucket) {
     storageInstance = getStorage(app);
   }
@@ -55,8 +68,59 @@ if (isFirebaseConfigured) {
 export const db = dbInstance as Firestore;
 export const auth = authInstance as Auth;
 export const storage = storageInstance;
+export const authPersistenceReady = persistenceReadyPromise;
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export function formatFriendlyAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const combined = `${code} ${raw}`.toLowerCase();
+
+  if (combined.includes('popup-closed-by-user') || combined.includes('cancelled-popup-request')) {
+    return 'Sign-in was canceled before completion. Please try again.';
+  }
+  if (combined.includes('popup-blocked')) {
+    return 'Your browser blocked the sign-in popup. Allow popups for this site and try again.';
+  }
+  if (combined.includes('network-request-failed') || combined.includes('failed to fetch')) {
+    return 'Unable to connect right now. Please check your internet connection and try again.';
+  }
+  if (combined.includes('operation-not-allowed') || combined.includes('admin-restricted-operation')) {
+    return 'This sign-in method is not enabled in Firebase Authentication yet. You can continue with Google Sign-In or Guest Mode.';
+  }
+  if (combined.includes('unauthorized-domain')) {
+    return 'This domain is not authorized for Firebase sign-in. Contact support or use Guest Mode.';
+  }
+  if (combined.includes('invalid-credential') || combined.includes('wrong-password') || combined.includes('user-not-found')) {
+    return 'Incorrect email or password. Please verify your credentials and try again.';
+  }
+  if (combined.includes('email-already-in-use')) {
+    return 'An account with this email already exists. Sign in instead or use Google Sign-In.';
+  }
+  if (combined.includes('weak-password')) {
+    return 'Please choose a stronger password with at least 6 characters.';
+  }
+  if (combined.includes('invalid-email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (combined.includes('too-many-requests')) {
+    return 'Too many sign-in attempts. Please wait a moment before trying again.';
+  }
+  if (combined.includes('user-disabled')) {
+    return 'This account has been disabled. Contact support.maindgo@gmail.com for assistance.';
+  }
+  if (combined.includes('requires-recent-login')) {
+    return 'For your security, please sign out and sign back in before completing this action.';
+  }
+  if (raw.startsWith('Firebase:')) {
+    return 'Unable to complete authentication right now. Please try again or use Guest Mode.';
+  }
+  return raw || 'Authentication could not be completed. Please try again.';
+}
 
 export function handleFirestoreError(
   error: unknown,
@@ -107,7 +171,6 @@ export async function testFirestoreConnection(): Promise<{ ok: boolean; message?
         message: 'Unable to reach Firestore (client is offline). Verify your network and Firebase configuration.',
       };
     }
-    // Permission denied on nonexistent test/connection doc means server responded normally
     return { ok: true };
   }
 }

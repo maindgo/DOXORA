@@ -79,6 +79,22 @@ export const PLAN_CONFIGS: Record<PlanTierId, PlanConfig> = {
   },
 };
 
+export type AccountSecurityStatus =
+  | 'active'
+  | 'warning_issued'
+  | 'temporary_block'
+  | 'under_investigation'
+  | 'permanently_blocked';
+
+export type UserRole = 'user' | 'admin';
+
+export const PRIMARY_ADMIN_EMAIL = 'maind.go2000@gmail.com';
+export const SUPPORT_EMAIL = 'support.maindgo@gmail.com';
+export const DEFAULT_ANNOUNCEMENT_TEXT =
+  'NEW UPDATE COMING SOON! IF YOU HAVE ANY SUGGESTIONS OR COMPLAINTS ABOUT THE APP, YOU CAN CONTACT US AT support.maindgo@gmail.com. FEEL FREE TO SHARE YOUR OPINIONS WITH US. WE APPRECIATE YOUR SUGGESTIONS!';
+export const DEFAULT_MAINTENANCE_MESSAGE =
+  'MAINDGO is currently undergoing scheduled maintenance to improve your experience. We are working to bring you a better, faster and more reliable platform.';
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -90,8 +106,93 @@ export interface UserProfile {
   aiRequestsUsed: number;
   aiRequestsLimit: number;
   themePreference: 'light' | 'dark' | 'system';
+  role?: UserRole;
+  accountStatus?: AccountSecurityStatus;
+  isDeactivated?: boolean;
+  restrictedUntilMs?: number;
+  moderationReason?: string;
+  lastModerationAction?: string;
+  lastActiveAt?: unknown;
   createdAt: unknown;
   updatedAt: unknown;
+}
+
+export interface PlatformConfig {
+  id: 'platformConfig';
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  phase2Visible: boolean;
+  updatedByUid: string;
+  updatedAt: unknown;
+}
+
+export type MessageCategory =
+  | 'individual'
+  | 'announcement'
+  | 'warning'
+  | 'maintenance'
+  | 'security_alert';
+
+export interface UserNotification {
+  id: string;
+  recipientUid: string;
+  category: MessageCategory;
+  title: string;
+  body: string;
+  senderUid: string;
+  isRead: boolean;
+  readAt?: unknown;
+  createdAt: unknown;
+}
+
+export interface PublicNotice {
+  id: string;
+  category: MessageCategory;
+  title: string;
+  body: string;
+  active: boolean;
+  createdAt: unknown;
+}
+
+export interface AdminMessageRecord {
+  id: string;
+  senderUid: string;
+  targetType: 'individual' | 'broadcast';
+  recipientUid: string;
+  recipientEmail: string;
+  category: MessageCategory;
+  title: string;
+  body: string;
+  createdAt: unknown;
+}
+
+export type SecurityAuditAction =
+  | 'warning_issued'
+  | 'temporary_block'
+  | 'permanently_blocked'
+  | 'under_investigation'
+  | 'restored'
+  | 'activated'
+  | 'deactivated'
+  | 'maintenance_enabled'
+  | 'maintenance_disabled'
+  | 'message_sent'
+  | 'settings_updated';
+
+export interface SecurityLogRecord {
+  id: string;
+  userId: string;
+  userEmail: string;
+  adminId: string;
+  adminEmail: string;
+  action: SecurityAuditAction;
+  reason: string;
+  previousStatus: string;
+  newStatus: string;
+  durationHours: number;
+  createdAt: unknown;
 }
 
 export interface FolderRecord {

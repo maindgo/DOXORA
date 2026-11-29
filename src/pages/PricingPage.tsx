@@ -14,7 +14,7 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
   const { firebaseUser, isGuest, profile, updateUserProfileSettings } = useAuth();
   const [updatingTier, setUpdatingTier] = useState<PlanTierId | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const isSignedIn = Boolean(isGuest || firebaseUser?.emailVerified);
+  const isSignedIn = Boolean(isGuest || firebaseUser?.isAnonymous || firebaseUser?.emailVerified);
 
   const handleSelectPlan = async (tierId: PlanTierId) => {
     if (!isSignedIn) {

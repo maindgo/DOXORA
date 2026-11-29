@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ShieldAlert } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { PhaseTwoPanel } from './components/PhaseTwoPanel';
 import { SplashScreen } from './components/SplashScreen';
 import { WorkspaceShell } from './components/WorkspaceShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { AccountRestrictedPage } from './pages/AccountRestrictedPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AnalyzerPage } from './pages/AnalyzerPage';
 import { AssistantPage } from './pages/AssistantPage';
 import { AuthPage } from './pages/AuthPage';
@@ -14,12 +16,22 @@ import { DocumentsPage } from './pages/DocumentsPage';
 import { FoldersPage } from './pages/FoldersPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LandingPage } from './pages/LandingPage';
+import { MaintenancePage } from './pages/MaintenancePage';
 import { PdfToolsPage } from './pages/PdfToolsPage';
+import { PhaseTwoPage } from './pages/PhaseTwoPage';
 import { PricingPage } from './pages/PricingPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 function AppRouter() {
-  const { firebaseUser, isGuest, loading, authReady } = useAuth();
+  const {
+    firebaseUser,
+    isGuest,
+    isAdmin,
+    loading,
+    authReady,
+    platformConfig,
+    accountRestriction,
+  } = useAuth();
   const [path, setPath] = useState<string>(() => window.location.pathname || '/');
   const [selectedDocId, setSelectedDocId] = useState<string | undefined>(undefined);
 
@@ -40,6 +52,29 @@ function AppRouter() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const isSignedIn = Boolean(
+    isGuest || firebaseUser?.isAnonymous || firebaseUser?.emailVerified,
+  );
+
+  // Global Maintenance Mode gate: blocks normal users and guests, preserves admin login & admin bypass
+  if (platformConfig.maintenanceMode) {
+    if (!authReady) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1120]">
+          <div className="text-sm font-medium text-[#64748B] dark:text-slate-400">
+            Checking platform availability...
+          </div>
+        </div>
+      );
+    }
+    if (!isAdmin) {
+      if (path === '/login') {
+        return <AuthPage mode="login" onNavigate={navigate} />;
+      }
+      return <MaintenancePage onNavigate={navigate} />;
+    }
+  }
+
   // Public routes
   if (path === '/' || path === '') {
     return <LandingPage onNavigate={navigate} />;
@@ -48,7 +83,10 @@ function AppRouter() {
     return <PricingPage onNavigate={navigate} />;
   }
   if (path === '/login') {
-    if (authReady && (isGuest || firebaseUser?.emailVerified)) {
+    if (authReady && isSignedIn) {
+      if (accountRestriction.blocked && !isAdmin) {
+        return <AccountRestrictedPage onNavigate={navigate} />;
+      }
       return (
         <WorkspaceShell currentPath="/app" onNavigate={navigate}>
           <DashboardPage onNavigate={navigate} />
@@ -58,7 +96,10 @@ function AppRouter() {
     return <AuthPage mode="login" onNavigate={navigate} />;
   }
   if (path === '/signup') {
-    if (authReady && (isGuest || firebaseUser?.emailVerified)) {
+    if (authReady && isSignedIn) {
+      if (accountRestriction.blocked && !isAdmin) {
+        return <AccountRestrictedPage onNavigate={navigate} />;
+      }
       return (
         <WorkspaceShell currentPath="/app" onNavigate={navigate}>
           <DashboardPage onNavigate={navigate} />
@@ -79,8 +120,13 @@ function AppRouter() {
     );
   }
 
-  if (!isGuest && (!firebaseUser || !firebaseUser.emailVerified)) {
+  if (!isSignedIn) {
     return <AuthPage mode="login" onNavigate={navigate} />;
+  }
+
+  // Block restricted / deactivated / blocked accounts from workspace access
+  if (accountRestriction.blocked && !isAdmin) {
+    return <AccountRestrictedPage onNavigate={navigate} />;
   }
 
   const renderWorkspacePage = () => {
@@ -93,48 +139,20 @@ function AppRouter() {
         return <AssistantPage initialDocId={selectedDocId} onNavigate={navigate} />;
       case '/app/analyzer':
         return <AnalyzerPage initialDocId={selectedDocId} onNavigate={navigate} />;
+      case '/app/phase-2':
+        return <PhaseTwoPage onNavigate={navigate} />;
       case '/app/creator':
-        return (
-          <PhaseTwoPanel
-            title="AI Document Creator"
-            description="Generate editable business reports, letters, proposals, meeting summaries, study notes, and invoices exported to DOCX."
-            onNavigate={navigate}
-          />
-        );
+        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="AI Document Creator" />;
       case '/app/extractor':
-        return (
-          <PhaseTwoPanel
-            title="Smart Data Extractor"
-            description="Extract structured entities, invoice fields, dates, totals, and line items into editable CSV/JSON tables."
-            onNavigate={navigate}
-          />
-        );
+        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="Smart Data Extractor" />;
       case '/app/pdf-tools':
         return <PdfToolsPage />;
       case '/app/compare':
-        return (
-          <PhaseTwoPanel
-            title="Document Comparison"
-            description="Compare two document versions side by side and inspect additions, removals, and changed sections."
-            onNavigate={navigate}
-          />
-        );
+        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="Document Comparison" />;
       case '/app/translate':
-        return (
-          <PhaseTwoPanel
-            title="Document Translator"
-            description="Translate extracted document content across global languages including English and Hindi while keeping originals untouched."
-            onNavigate={navigate}
-          />
-        );
+        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="AI Document Translator" />;
       case '/app/quiz':
-        return (
-          <PhaseTwoPanel
-            title="AI Quiz Generator"
-            description="Turn study material into interactive multiple-choice questions, short-answer prompts, and revision notes."
-            onNavigate={navigate}
-          />
-        );
+        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="AI Quiz Generator" />;
       case '/app/history':
         return <HistoryPage />;
       case '/app/folders':
@@ -143,6 +161,28 @@ function AppRouter() {
         return <PricingPage embedded onNavigate={navigate} />;
       case '/app/settings':
         return <SettingsPage onNavigate={navigate} />;
+      case '/app/admin':
+        if (!isAdmin) {
+          return (
+            <div className="max-w-lg mx-auto my-12 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-4">
+              <ShieldAlert className="w-10 h-10 text-red-600 dark:text-red-400 mx-auto" />
+              <h1 className="font-display text-xl font-bold text-[#111827] dark:text-white">
+                Administrator Access Required
+              </h1>
+              <p className="text-sm text-[#64748B] dark:text-slate-400">
+                This route is restricted to verified platform administrators.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/app')}
+                className="px-4 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] cursor-pointer"
+              >
+                Return to Dashboard
+              </button>
+            </div>
+          );
+        }
+        return <AdminDashboardPage onNavigate={navigate} />;
       default:
         return <DashboardPage onNavigate={navigate} />;
     }

@@ -2,9 +2,14 @@ import { Document, Packer, Paragraph, TextRun } from 'docx';
 import { auth } from './firebase';
 
 let guestTokenGetter: (() => string | null) | null = null;
+let guestTokenRefresher: (() => Promise<string | null>) | null = null;
 
 export function setGuestTokenGetter(getter: (() => string | null) | null): void {
   guestTokenGetter = getter;
+}
+
+export function setGuestTokenRefresher(refresher: (() => Promise<string | null>) | null): void {
+  guestTokenRefresher = refresher;
 }
 
 export async function getAuthHeaders(): Promise<Record<string, string>> {
@@ -21,22 +26,60 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
       Authorization: `Bearer ${guestToken}`,
     };
   }
-  throw new Error('Please sign in or enter Guest Mode to access DOXORA tools.');
+  if (guestTokenRefresher) {
+    const refreshed = await guestTokenRefresher();
+    if (refreshed) {
+      return {
+        Authorization: `Bearer ${refreshed}`,
+      };
+    }
+  }
+  throw new Error('Please sign in or enter Guest Mode to access workspace tools.');
+}
+
+async function fetchWithGuestRefresh(
+  input: string,
+  buildInit: (headers: Record<string, string>) => RequestInit,
+): Promise<Response> {
+  const headers = await getAuthHeaders();
+  let res = await fetch(input, buildInit(headers));
+
+  if (res.status === 401 && !auth?.currentUser && guestTokenRefresher) {
+    const body = (await res.clone().json().catch(() => ({}))) as { code?: string };
+    if (body.code === 'GUEST_TOKEN_EXPIRED' || guestTokenGetter?.()) {
+      const nextToken = await guestTokenRefresher();
+      if (nextToken) {
+        res = await fetch(input, buildInit({ Authorization: `Bearer ${nextToken}` }));
+      }
+    }
+  }
+  return res;
+}
+
+export async function apiGetJson<TResponse>(url: string): Promise<TResponse> {
+  const res = await fetchWithGuestRefresh(url, (authHeaders) => ({
+    method: 'GET',
+    headers: authHeaders,
+  }));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+  }
+  return data as TResponse;
 }
 
 export async function apiPostJson<TResponse>(
   url: string,
   payload: Record<string, unknown>,
 ): Promise<TResponse> {
-  const authHeaders = await getAuthHeaders();
-  const res = await fetch(url, {
+  const res = await fetchWithGuestRefresh(url, (authHeaders) => ({
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...authHeaders,
     },
     body: JSON.stringify(payload),
-  });
+  }));
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -54,14 +97,14 @@ export async function apiExtractFile(file: File): Promise<{
   sizeBytes: number;
   ocrUsed: boolean;
 }> {
-  const authHeaders = await getAuthHeaders();
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const res = await fetch('/api/documents/extract', {
-    method: 'POST',
-    headers: authHeaders,
-    body: formData,
+  const res = await fetchWithGuestRefresh('/api/documents/extract', (authHeaders) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return {
+      method: 'POST',
+      headers: authHeaders,
+      body: formData,
+    };
   });
 
   const data = await res.json().catch(() => ({}));
