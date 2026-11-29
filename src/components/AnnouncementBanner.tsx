@@ -23,11 +23,10 @@ function renderAnnouncementWithEmail(text: string) {
 export function AnnouncementBanner() {
   const { platformConfig } = useAuth();
 
-  if (!platformConfig.announcementEnabled || !platformConfig.announcementText.trim()) {
+  const text = (platformConfig.announcementText || '').trim();
+  if (!platformConfig.announcementEnabled || !text) {
     return null;
   }
-
-  const text = platformConfig.announcementText.trim();
 
   return (
     <div

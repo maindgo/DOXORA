@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { DoxoraLogo } from './DoxoraLogo';
 
 interface SplashScreenProps {
   onComplete: () => void;
@@ -8,19 +9,20 @@ export const UPLOADED_LOGO_PATH =
   '/assets/aistudio/file_000000008d5482118df9438c88d15a0f_07df911b.webp';
 
 export function SplashScreen({ onComplete }: SplashScreenProps) {
-  const [progress, setProgress] = useState(18);
+  const [progress, setProgress] = useState(22);
   const [fadingOut, setFadingOut] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
-    const t1 = setTimeout(() => setProgress(58), 250);
-    const t2 = setTimeout(() => setProgress(92), 850);
+    const t1 = setTimeout(() => setProgress(62), 200);
+    const t2 = setTimeout(() => setProgress(94), 650);
     const t3 = setTimeout(() => {
       setProgress(100);
       setFadingOut(true);
-    }, 1350);
+    }, 1000);
     const t4 = setTimeout(() => {
       onComplete();
-    }, 1650);
+    }, 1250);
 
     return () => {
       clearTimeout(t1);
@@ -41,12 +43,20 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
       <div className="max-w-sm w-full flex flex-col items-center text-center space-y-6">
         {/* Uploaded DOXORA Brand Logo */}
         <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-xs border border-slate-100 dark:border-slate-800">
-          <img
-            src={UPLOADED_LOGO_PATH}
-            alt="DOXORA — Documents. Simplified."
-            referrerPolicy="no-referrer"
-            className="w-48 sm:w-56 h-auto object-contain mx-auto"
-          />
+          {!imgFailed ? (
+            <img
+              src={UPLOADED_LOGO_PATH}
+              alt="DOXORA — Documents. Simplified."
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="w-48 sm:w-56 h-auto object-contain mx-auto"
+            />
+          ) : (
+            <div className="w-48 sm:w-56 py-6 flex flex-col items-center justify-center gap-2">
+              <DoxoraLogo size={52} />
+              <span className="font-display text-xl font-bold text-[#111827]">DOXORA</span>
+            </div>
+          )}
         </div>
 
         {/* Tagline & Loading Bar Below Logo */}

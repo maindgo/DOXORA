@@ -21,7 +21,8 @@ export function MaintenancePage({ onNavigate }: MaintenancePageProps) {
   const description = rawDescription.replace(/^MAIND\s*GO\b/i, 'DOXORA');
   const schedule = platformConfig.maintenanceSchedule?.trim() || DEFAULT_MAINTENANCE_SCHEDULE;
   const updateItems =
-    platformConfig.maintenanceUpdateItems && platformConfig.maintenanceUpdateItems.length > 0
+    Array.isArray(platformConfig.maintenanceUpdateItems) &&
+    platformConfig.maintenanceUpdateItems.length > 0
       ? platformConfig.maintenanceUpdateItems
       : DEFAULT_MAINTENANCE_UPDATE_ITEMS;
   const isSignedInAny = Boolean(firebaseUser || isGuest);

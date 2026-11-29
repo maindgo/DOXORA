@@ -310,6 +310,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     let unsub: (() => void) | undefined;
+    const readyFallbackTimer = window.setTimeout(() => {
+      if (active) {
+        setAuthReady(true);
+        setLoading(false);
+      }
+    }, 6000);
 
     void (async () => {
       if (!isFirebaseConfigured || !auth) {
@@ -320,7 +326,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      await authPersistenceReady;
+      try {
+        await authPersistenceReady;
+      } catch {
+        // continue with default persistence if blocked
+      }
       if (!active) return;
 
       unsub = onAuthStateChanged(auth, async (user) => {
@@ -495,18 +505,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
         } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-        }
-
-        if (active) {
-          setAuthReady(true);
-          setLoading(false);
+          console.error('Auth profile initialization error:', err);
+        } finally {
+          if (active) {
+            setAuthReady(true);
+            setLoading(false);
+          }
         }
       });
     })();
 
     return () => {
       active = false;
+      window.clearTimeout(readyFallbackTimer);
       unsub?.();
     };
   }, []);
@@ -531,7 +542,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setProfile(snap.data() as UserProfile);
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`),
+      (err) => console.error(`Firestore profile listener error (users/${uid}):`, err),
     );
 
     const docsQuery = query(collection(db, 'users', uid, 'documents'), where('ownerId', '==', uid));
@@ -546,7 +557,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         setDocuments(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/documents`),
+      (err) => console.error(`Firestore documents listener error (users/${uid}/documents):`, err),
     );
 
     const foldersQuery = query(collection(db, 'users', uid, 'folders'), where('ownerId', '==', uid));
@@ -557,7 +568,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         rows.sort((a, b) => a.name.localeCompare(b.name));
         setFolders(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/folders`),
+      (err) => console.error(`Firestore folders listener error (users/${uid}/folders):`, err),
     );
 
     const actsQuery = query(collection(db, 'users', uid, 'activities'), where('ownerId', '==', uid));
@@ -572,7 +583,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         setActivities(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/activities`),
+      (err) => console.error(`Firestore activities listener error (users/${uid}/activities):`, err),
     );
 
     const draftsQuery = query(collection(db, 'users', uid, 'drafts'), where('ownerId', '==', uid));
@@ -587,7 +598,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         setDrafts(rows);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/drafts`),
+      (err) => console.error(`Firestore drafts listener error (users/${uid}/drafts):`, err),
     );
 
     const notifQuery = query(

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -7,20 +7,39 @@ import { WorkspaceShell } from './components/WorkspaceShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AccountRestrictedPage } from './pages/AccountRestrictedPage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { AnalyzerPage } from './pages/AnalyzerPage';
-import { AssistantPage } from './pages/AssistantPage';
 import { AuthPage } from './pages/AuthPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { DocumentsPage } from './pages/DocumentsPage';
-import { FoldersPage } from './pages/FoldersPage';
-import { HistoryPage } from './pages/HistoryPage';
 import { LandingPage } from './pages/LandingPage';
 import { MaintenancePage } from './pages/MaintenancePage';
-import { PdfToolsPage } from './pages/PdfToolsPage';
-import { PhaseTwoPage } from './pages/PhaseTwoPage';
 import { PricingPage } from './pages/PricingPage';
-import { SettingsPage } from './pages/SettingsPage';
+
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
+);
+const AnalyzerPage = lazy(() =>
+  import('./pages/AnalyzerPage').then((m) => ({ default: m.AnalyzerPage })),
+);
+const AssistantPage = lazy(() =>
+  import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })),
+);
+const DocumentsPage = lazy(() =>
+  import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })),
+);
+const FoldersPage = lazy(() =>
+  import('./pages/FoldersPage').then((m) => ({ default: m.FoldersPage })),
+);
+const HistoryPage = lazy(() =>
+  import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })),
+);
+const PdfToolsPage = lazy(() =>
+  import('./pages/PdfToolsPage').then((m) => ({ default: m.PdfToolsPage })),
+);
+const PhaseTwoPage = lazy(() =>
+  import('./pages/PhaseTwoPage').then((m) => ({ default: m.PhaseTwoPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
 
 function AppRouter() {
   const {
@@ -190,7 +209,15 @@ function AppRouter() {
 
   return (
     <WorkspaceShell currentPath={path} onNavigate={navigate}>
-      {renderWorkspacePage()}
+      <Suspense
+        fallback={
+          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-[#64748B] dark:text-slate-400">
+            Loading workspace module...
+          </div>
+        }
+      >
+        {renderWorkspacePage()}
+      </Suspense>
     </WorkspaceShell>
   );
 }

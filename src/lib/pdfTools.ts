@@ -1,8 +1,101 @@
 import { degrees, PDFDocument } from 'pdf-lib';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+type PdfJsModule = typeof import('pdfjs-dist');
+let pdfjsPromise: Promise<PdfJsModule> | null = null;
+
+function ensurePdfJsPolyfills(): void {
+  const promiseWithHelpers = Promise as unknown as {
+    withResolvers?: <T>() => {
+      promise: Promise<T>;
+      resolve: (value: T | PromiseLike<T>) => void;
+      reject: (reason?: unknown) => void;
+    };
+    try?: <T, Args extends unknown[]>(
+      fn: (...args: Args) => T | PromiseLike<T>,
+      ...args: Args
+    ) => Promise<T>;
+  };
+
+  if (typeof promiseWithHelpers.withResolvers !== 'function') {
+    promiseWithHelpers.withResolvers = function <T>() {
+      let resolve!: (value: T | PromiseLike<T>) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+  }
+
+  if (typeof promiseWithHelpers.try !== 'function') {
+    promiseWithHelpers.try = function <T, Args extends unknown[]>(
+      fn: (...args: Args) => T | PromiseLike<T>,
+      ...args: Args
+    ) {
+      return new Promise<T>((resolve) => resolve(fn(...args)));
+    };
+  }
+
+  const mapProto = Map.prototype as unknown as {
+    getOrInsert?: (key: unknown, defaultValue: unknown) => unknown;
+    getOrInsertComputed?: (key: unknown, callbackFn: (key: unknown) => unknown) => unknown;
+  };
+  if (typeof mapProto.getOrInsert !== 'function') {
+    Object.defineProperty(Map.prototype, 'getOrInsert', {
+      configurable: true,
+      writable: true,
+      value: function (this: Map<unknown, unknown>, key: unknown, defaultValue: unknown) {
+        if (this.has(key)) return this.get(key);
+        this.set(key, defaultValue);
+        return defaultValue;
+      },
+    });
+  }
+  if (typeof mapProto.getOrInsertComputed !== 'function') {
+    Object.defineProperty(Map.prototype, 'getOrInsertComputed', {
+      configurable: true,
+      writable: true,
+      value: function (
+        this: Map<unknown, unknown>,
+        key: unknown,
+        callbackFn: (key: unknown) => unknown,
+      ) {
+        if (this.has(key)) return this.get(key);
+        const value = callbackFn(key);
+        this.set(key, value);
+        return value;
+      },
+    });
+  }
+
+  const urlWithParse = URL as unknown as {
+    parse?: (url: string, base?: string) => URL | null;
+  };
+  if (typeof urlWithParse.parse !== 'function') {
+    urlWithParse.parse = function (url: string, base?: string) {
+      try {
+        return base !== undefined ? new URL(url, base) : new URL(url);
+      } catch {
+        return null;
+      }
+    };
+  }
+}
+
+async function getPdfJs(): Promise<PdfJsModule> {
+  ensurePdfJsPolyfills();
+  if (!pdfjsPromise) {
+    pdfjsPromise = Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    ]).then(([mod, workerMod]) => {
+      mod.GlobalWorkerOptions.workerSrc = workerMod.default;
+      return mod;
+    });
+  }
+  return pdfjsPromise;
+}
 
 export interface PdfPagePreview {
   pageIndex: number; // 0-based
@@ -17,6 +110,7 @@ export async function renderPdfThumbnails(
   maxPages = 40,
   scale = 0.45,
 ): Promise<{ pageCount: number; previews: PdfPagePreview[] }> {
+  const pdfjsLib = await getPdfJs();
   const copy = new Uint8Array(bytes instanceof ArrayBuffer ? bytes.slice(0) : bytes);
   const loadingTask = pdfjsLib.getDocument({ data: copy });
   const pdf = await loadingTask.promise;
@@ -57,6 +151,7 @@ export async function renderPdfFirstPageThumbnail(
   source: ArrayBuffer | Uint8Array | { url: string; httpHeaders?: Record<string, string> },
   targetWidth = 760,
 ): Promise<PdfFirstPageResult> {
+  const pdfjsLib = await getPdfJs();
   const loadingTask =
     source instanceof ArrayBuffer || source instanceof Uint8Array
       ? pdfjsLib.getDocument({
@@ -263,6 +358,7 @@ export async function compressPdfBuffer(
   const quality = mode === 'raster_compact' ? 0.55 : 0.75;
   const renderScale = mode === 'raster_compact' ? 1.15 : 1.5;
 
+  const pdfjsLib = await getPdfJs();
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer.slice(0)) });
   const pdf = await loadingTask.promise;
   const out = await PDFDocument.create();

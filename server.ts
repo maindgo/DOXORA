@@ -73,8 +73,21 @@ async function startServer() {
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
-      app.get('*', (_req: Request, res: Response) => {
+      app.use(
+        express.static(distPath, {
+          setHeaders(res, filePath) {
+            if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            }
+          },
+        }),
+      );
+      app.get('*', (req: Request, res: Response) => {
+        if (req.path.startsWith('/assets/') || /\.(js|mjs|css|map|png|webp|ico|svg)$/i.test(req.path)) {
+          res.status(404).end();
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         res.sendFile(path.join(distPath, 'index.html'));
       });
     }
