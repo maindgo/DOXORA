@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { ArrowLeft, CheckCircle2 } from 'lucide-react';
+import React from 'react';
+import { ArrowLeft, Bell, Clock } from 'lucide-react';
+import { AnnouncementBanner } from '../components/AnnouncementBanner';
 import { DoxoraLogo } from '../components/DoxoraLogo';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { useAuth } from '../context/AuthContext';
-import { PLAN_CONFIGS, type PlanTierId } from '../types/doxora';
+import { PLAN_CONFIGS } from '../types/doxora';
 
 interface PricingPageProps {
   embedded?: boolean;
@@ -11,54 +12,54 @@ interface PricingPageProps {
 }
 
 export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) {
-  const { firebaseUser, isGuest, profile, updateUserProfileSettings } = useAuth();
-  const [updatingTier, setUpdatingTier] = useState<PlanTierId | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { firebaseUser, isGuest, profile } = useAuth();
   const isSignedIn = Boolean(isGuest || firebaseUser?.isAnonymous || firebaseUser?.emailVerified);
-
-  const handleSelectPlan = async (tierId: PlanTierId) => {
-    if (!isSignedIn) {
-      onNavigate('/signup');
-      return;
-    }
-    setUpdatingTier(tierId);
-    setNotice(null);
-    try {
-      await updateUserProfileSettings({ plan: tierId });
-      setNotice(`Active workspace quota updated to ${PLAN_CONFIGS[tierId].name} tier limits.`);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Unable to update plan.');
-    } finally {
-      setUpdatingTier(null);
-    }
-  };
 
   const content = (
     <div className="space-y-8">
-      <div className="space-y-2 max-w-2xl">
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#111827] dark:text-white">
-          Plans &amp; Configurable Quota Architecture
-        </h1>
-        <p className="text-sm text-[#64748B] dark:text-slate-400 leading-relaxed">
-          DOXORA structures storage capacities and monthly AI operation quotas across Free,
-          Plus, Pro, and Business tiers. Subscription checkout is intentionally left unpriced and
-          ready to connect to your preferred billing provider.
-        </p>
+      {/* Coming Soon Hero Banner */}
+      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+            <Clock className="w-3.5 h-3.5" />
+            <span>Plans &amp; Subscriptions · Coming Soon</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-[#64748B] dark:text-slate-300">
+            <Bell className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
+            <span>Free Workspace Active Today</span>
+          </span>
+        </div>
+
+        <div className="space-y-2 max-w-2xl">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#111827] dark:text-white">
+            PLANS &amp; UPGRADES ARE COMING SOON
+          </h1>
+          <p className="text-sm text-[#64748B] dark:text-slate-400 leading-relaxed">
+            Subscription billing and expanded storage tiers (Plus, Pro, and Business) are currently
+            under development. All active accounts continue using the Free Workspace tier with zero
+            interruptions while we finalize our upcoming plans.
+          </p>
+        </div>
+
+        {/* Non-percentage development progress indicator */}
+        <div className="max-w-lg space-y-1.5 pt-1">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-[#111827] dark:text-white">
+              Plan &amp; Billing Release Status: In Preparation
+            </span>
+            <span className="text-[#64748B] dark:text-slate-400">Preview Only</span>
+          </div>
+          <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-[#2563EB] via-[#60A5FA] to-[#2563EB] animate-pulse" />
+          </div>
+        </div>
       </div>
 
-      {notice && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300"
-        >
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      )}
-
+      {/* Upcoming Plans Preview Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
         {Object.values(PLAN_CONFIGS).map((tier) => {
-          const isCurrent = profile?.plan === tier.id;
+          const isFree = tier.id === 'free';
+          const isCurrent = isSignedIn && (profile?.plan === tier.id || (isFree && !profile?.plan));
           return (
             <div
               key={tier.id}
@@ -73,11 +74,15 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
                   <h2 className="font-display text-lg font-bold text-[#111827] dark:text-white">
                     {tier.name}
                   </h2>
-                  {isCurrent && (
-                    <span className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
-                      Current Tier
-                    </span>
-                  )}
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      isFree
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'bg-slate-100 text-[#64748B] dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {isFree ? (isCurrent ? 'Active Tier' : 'Available Free') : 'Coming Soon'}
+                  </span>
                 </div>
                 <p className="text-xs text-[#64748B] dark:text-slate-400">{tier.audience}</p>
                 <div className="py-3 border-y border-slate-100 dark:border-slate-800 space-y-1">
@@ -95,24 +100,23 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
                 </ul>
               </div>
 
-              <button
-                type="button"
-                disabled={isCurrent || updatingTier === tier.id}
-                onClick={() => handleSelectPlan(tier.id)}
-                className={`w-full py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                  isCurrent
-                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                    : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
-                }`}
-              >
-                {isCurrent
-                  ? 'Active Plan'
-                  : updatingTier === tier.id
-                    ? 'Applying...'
-                    : isSignedIn
-                      ? `Apply ${tier.name} Quota`
-                      : `Start with ${tier.name}`}
-              </button>
+              {isFree ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigate(isSignedIn ? '/app' : '/signup')}
+                  className="w-full py-2.5 px-4 rounded-lg text-xs font-semibold bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+                >
+                  {isSignedIn ? 'Active in Workspace' : 'Start Free Workspace'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-2.5 px-4 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed"
+                >
+                  Coming Soon
+                </button>
+              )}
             </div>
           );
         })}
@@ -120,10 +124,13 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
 
       {/* Quota Comparison Table */}
       <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           <h3 className="font-display text-base font-semibold text-[#111827] dark:text-white">
-            Tier Limits Comparison
+            Planned Tier Limits Comparison
           </h3>
+          <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
+            Paid Tiers Coming Soon
+          </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
@@ -131,9 +138,9 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
               <tr>
                 <th className="py-3 px-6 font-medium">Resource Limit</th>
                 <th className="py-3 px-4 font-medium text-right">Free</th>
-                <th className="py-3 px-4 font-medium text-right">Plus</th>
-                <th className="py-3 px-4 font-medium text-right">Pro</th>
-                <th className="py-3 px-6 font-medium text-right">Business</th>
+                <th className="py-3 px-4 font-medium text-right">Plus (Soon)</th>
+                <th className="py-3 px-4 font-medium text-right">Pro (Soon)</th>
+                <th className="py-3 px-6 font-medium text-right">Business (Soon)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800 tabular-nums">
@@ -224,6 +231,7 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
           </div>
         </div>
       </header>
+      <AnnouncementBanner />
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">{content}</main>
     </div>
   );

@@ -60,7 +60,7 @@ export const WORKSPACE_NAV_ITEMS: NavItem[] = [
   { path: '/app/quiz', label: 'AI Quiz Generator', group: 'More Tools', icon: GraduationCap, comingSoon: true },
 
   // Account
-  { path: '/app/plans', label: 'Plans & Quotas', group: 'Account', icon: CreditCard },
+  { path: '/app/plans', label: 'Plans & Quotas', group: 'Account', icon: CreditCard, comingSoon: true },
   { path: '/app/settings', label: 'Profile & Settings', group: 'Account', icon: Settings },
 
   // Administration (Admin verified only)
@@ -293,7 +293,7 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
           </div>
         </header>
 
-        <AnnouncementBanner />
+        {currentPath !== '/app/admin' && <AnnouncementBanner />}
 
         {platformConfig.maintenanceMode && isAdmin && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">

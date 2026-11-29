@@ -1,8 +1,9 @@
 import React from 'react';
 import { LogOut, Mail, ShieldCheck, Wrench } from 'lucide-react';
+import { AnnouncementBanner } from '../components/AnnouncementBanner';
+import { UPLOADED_LOGO_PATH } from '../components/SplashScreen';
 import { useAuth } from '../context/AuthContext';
 import { DEFAULT_MAINTENANCE_MESSAGE, SUPPORT_EMAIL } from '../types/doxora';
-import { UPLOADED_LOGO_PATH } from '../components/SplashScreen';
 
 interface MaintenancePageProps {
   onNavigate: (path: string) => void;
@@ -15,7 +16,9 @@ export function MaintenancePage({ onNavigate }: MaintenancePageProps) {
   const isSignedInAny = Boolean(firebaseUser || isGuest);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-[#111827] dark:text-slate-100 flex flex-col justify-between px-4 py-8 sm:px-8">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-[#111827] dark:text-slate-100 flex flex-col">
+      <AnnouncementBanner />
+      <div className="flex-1 flex flex-col justify-between px-4 py-8 sm:px-8">
       <header className="max-w-4xl w-full mx-auto flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
@@ -136,6 +139,7 @@ export function MaintenancePage({ onNavigate }: MaintenancePageProps) {
           </button>
         )}
       </footer>
+      </div>
     </div>
   );
 }
