@@ -43,7 +43,13 @@ let totalGuestSessionsIssued = 0;
 const GUEST_HOURLY_LIMIT = 40;
 
 let cachedPlatformConfig: { value: ServerPlatformConfig; fetchedAt: number } | null = null;
-const PLATFORM_CONFIG_TTL_MS = 4000;
+const PLATFORM_CONFIG_TTL_MS = 10000;
+const USER_AUTH_META_TTL_MS = 15000;
+const adminCheckCache = new Map<string, { value: boolean; fetchedAt: number }>();
+const restrictionCheckCache = new Map<
+  string,
+  { value: { restricted: boolean; reason?: string }; fetchedAt: number }
+>();
 
 const DEFAULT_SERVER_CONFIG: ServerPlatformConfig = {
   maintenanceMode: false,
@@ -271,6 +277,11 @@ export async function fetchPlatformConfigFromFirestore(): Promise<ServerPlatform
 }
 
 async function checkAdminDocExists(uid: string, idToken: string): Promise<boolean> {
+  const now = Date.now();
+  const cached = adminCheckCache.get(uid);
+  if (cached && now - cached.fetchedAt < USER_AUTH_META_TTL_MS) {
+    return cached.value;
+  }
   const baseUrl = getFirestoreRestBaseUrl();
   if (!baseUrl) return false;
   try {
@@ -281,7 +292,10 @@ async function checkAdminDocExists(uid: string, idToken: string): Promise<boolea
         Authorization: `Bearer ${idToken}`,
       },
     });
-    return res.ok;
+    const value = res.ok;
+    if (adminCheckCache.size > 500) adminCheckCache.clear();
+    adminCheckCache.set(uid, { value, fetchedAt: now });
+    return value;
   } catch {
     return false;
   }
@@ -291,6 +305,11 @@ async function checkUserAccountRestriction(
   uid: string,
   idToken: string,
 ): Promise<{ restricted: boolean; reason?: string }> {
+  const now = Date.now();
+  const cached = restrictionCheckCache.get(uid);
+  if (cached && now - cached.fetchedAt < USER_AUTH_META_TTL_MS) {
+    return cached.value;
+  }
   const baseUrl = getFirestoreRestBaseUrl();
   if (!baseUrl) return { restricted: false };
   try {
@@ -309,25 +328,26 @@ async function checkUserAccountRestriction(
     const restrictedUntilMs = readRestNumber(fields, 'restrictedUntilMs', 0);
     const reason = readRestString(fields, 'moderationReason', '');
 
+    let result: { restricted: boolean; reason?: string } = { restricted: false };
     if (isDeactivated) {
-      return {
+      result = {
         restricted: true,
         reason: reason || 'Your account has been deactivated by an administrator.',
       };
-    }
-    if (status === 'permanently_blocked') {
-      return {
+    } else if (status === 'permanently_blocked') {
+      result = {
         restricted: true,
         reason: reason || 'Your account has been permanently blocked for policy violations.',
       };
-    }
-    if (status === 'temporary_block' && restrictedUntilMs > Date.now()) {
-      return {
+    } else if (status === 'temporary_block' && restrictedUntilMs > Date.now()) {
+      result = {
         restricted: true,
         reason: reason || 'Your account is temporarily restricted by an administrator.',
       };
     }
-    return { restricted: false };
+    if (restrictionCheckCache.size > 500) restrictionCheckCache.clear();
+    restrictionCheckCache.set(uid, { value: result, fetchedAt: now });
+    return result;
   } catch {
     return { restricted: false };
   }
@@ -435,10 +455,17 @@ export async function requireFirebaseAuth(
 
     const email = (decoded.email ?? '').toLowerCase();
     const isPrimaryAdmin = email === PRIMARY_ADMIN_EMAIL && Boolean(decoded.email_verified);
-    const isAdminRecord = isPrimaryAdmin || (await checkAdminDocExists(decoded.uid, token));
+
+    const [adminDocOk, platformCfg, restriction] = await Promise.all([
+      isPrimaryAdmin ? Promise.resolve(true) : checkAdminDocExists(decoded.uid, token),
+      fetchPlatformConfigFromFirestore(),
+      isPrimaryAdmin
+        ? Promise.resolve({ restricted: false } as { restricted: boolean; reason?: string })
+        : checkUserAccountRestriction(decoded.uid, token),
+    ]);
+    const isAdminRecord = isPrimaryAdmin || adminDocOk;
 
     if (!isAdminRecord) {
-      const platformCfg = await fetchPlatformConfigFromFirestore();
       if (platformCfg.maintenanceMode) {
         res.status(503).json({
           error: 'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
@@ -447,7 +474,6 @@ export async function requireFirebaseAuth(
         return;
       }
 
-      const restriction = await checkUserAccountRestriction(decoded.uid, token);
       if (restriction.restricted) {
         res.status(403).json({
           error: restriction.reason || 'Your account access has been restricted.',

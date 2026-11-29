@@ -1,3 +1,4 @@
+import { ThinkingLevel } from '@google/genai';
 import mammoth from 'mammoth';
 import { GEMINI_MODEL, getGeminiClient, isGeminiConfigured } from './geminiClient.ts';
 
@@ -60,22 +61,40 @@ async function extractTextFromPdfBuffer(buffer: Buffer): Promise<{ text: string;
   });
 
   const pdfDoc = await loadingTask.promise;
-  const pageCount = pdfDoc.numPages;
-  const pages: string[] = [];
+  try {
+    const pageCount = pdfDoc.numPages;
+    const pages: string[] = new Array(pageCount).fill('');
+    const batchSize = 8;
+    let totalChars = 0;
 
-  for (let pageNum = 1; pageNum <= pageCount; pageNum += 1) {
-    const page = await pdfDoc.getPage(pageNum);
-    const content = await page.getTextContent();
-    const strings = content.items
-      .map((item) => ('str' in item ? item.str : ''))
-      .filter(Boolean);
-    const pageText = strings.join(' ').replace(/\s+/g, ' ').trim();
-    if (pageText) {
-      pages.push(`[Page ${pageNum}]\n${pageText}`);
+    for (let start = 1; start <= pageCount; start += batchSize) {
+      if (totalChars >= MAX_EXTRACTED_CHARS) break;
+      const end = Math.min(pageCount, start + batchSize - 1);
+      const batch = Array.from({ length: end - start + 1 }, (_, idx) => start + idx);
+      const results = await Promise.all(
+        batch.map(async (pageNum) => {
+          const page = await pdfDoc.getPage(pageNum);
+          const content = await page.getTextContent();
+          const strings = content.items
+            .map((item) => ('str' in item ? item.str : ''))
+            .filter(Boolean);
+          const pageText = strings.join(' ').replace(/\s+/g, ' ').trim();
+          return { pageNum, formatted: pageText ? `[Page ${pageNum}]\n${pageText}` : '' };
+        }),
+      );
+      for (const r of results) {
+        if (r.formatted) {
+          pages[r.pageNum - 1] = r.formatted;
+          totalChars += r.formatted.length + 2;
+        }
+      }
     }
-  }
 
-  return { text: pages.join('\n\n'), pageCount };
+    return { text: pages.filter(Boolean).join('\n\n'), pageCount };
+  } finally {
+    await pdfDoc.cleanup().catch(() => undefined);
+    await loadingTask.destroy().catch(() => undefined);
+  }
 }
 
 async function extractTextWithGeminiVision(
@@ -102,6 +121,9 @@ async function extractTextWithGeminiVision(
           text: instruction,
         },
       ],
+    },
+    config: {
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
     },
   });
   return (response.text ?? '').trim();

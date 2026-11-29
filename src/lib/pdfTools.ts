@@ -109,35 +109,59 @@ export async function renderPdfThumbnails(
   bytes: ArrayBuffer | Uint8Array,
   maxPages = 40,
   scale = 0.45,
+  onProgress?: (pageCount: number, previews: PdfPagePreview[]) => void,
 ): Promise<{ pageCount: number; previews: PdfPagePreview[] }> {
   const pdfjsLib = await getPdfJs();
   const copy = new Uint8Array(bytes instanceof ArrayBuffer ? bytes.slice(0) : bytes);
   const loadingTask = pdfjsLib.getDocument({ data: copy });
   const pdf = await loadingTask.promise;
-  const pageCount = pdf.numPages;
-  const limit = Math.min(pageCount, maxPages);
-  const previews: PdfPagePreview[] = [];
+  try {
+    const pageCount = pdf.numPages;
+    const limit = Math.min(pageCount, maxPages);
+    const previews: PdfPagePreview[] = new Array(limit);
+    const batchSize = 4;
 
-  for (let i = 1; i <= limit; i += 1) {
-    const page = await pdf.getPage(i);
-    const viewport = page.getViewport({ scale });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.floor(viewport.width));
-    canvas.height = Math.max(1, Math.floor(viewport.height));
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+    for (let start = 1; start <= limit; start += batchSize) {
+      const end = Math.min(limit, start + batchSize - 1);
+      const batchNumbers = Array.from({ length: end - start + 1 }, (_, idx) => start + idx);
+      await Promise.all(
+        batchNumbers.map(async (pageNum) => {
+          const page = await pdf.getPage(pageNum);
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.floor(viewport.width));
+          canvas.height = Math.max(1, Math.floor(viewport.height));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+          }
+          previews[pageNum - 1] = {
+            pageIndex: pageNum - 1,
+            pageNumber: pageNum,
+            thumbnailDataUrl: canvas.toDataURL('image/jpeg', 0.78),
+            width: canvas.width,
+            height: canvas.height,
+          };
+        }),
+      );
+      if (onProgress) {
+        onProgress(pageCount, previews.filter(Boolean));
+      }
     }
-    previews.push({
-      pageIndex: i - 1,
-      pageNumber: i,
-      thumbnailDataUrl: canvas.toDataURL('image/jpeg', 0.8),
-      width: canvas.width,
-      height: canvas.height,
-    });
-  }
 
-  return { pageCount, previews };
+    return { pageCount, previews: previews.filter(Boolean) };
+  } finally {
+    try {
+      await pdf.cleanup();
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      await loadingTask.destroy();
+    } catch {
+      // ignore destroy error
+    }
+  }
 }
 
 export interface PdfFirstPageResult {
@@ -145,6 +169,109 @@ export interface PdfFirstPageResult {
   pageCount: number;
   width: number;
   height: number;
+}
+
+export interface ClientPdfExtractionResult {
+  extractedText: string;
+  pageCount: number;
+  firstPageThumbnail?: PdfFirstPageResult;
+}
+
+export async function extractPdfTextAndThumbnailClient(
+  bytes: ArrayBuffer,
+  options?: { renderFirstPage?: boolean; targetWidth?: number; maxChars?: number },
+): Promise<ClientPdfExtractionResult> {
+  const renderFirstPage = options?.renderFirstPage ?? true;
+  const targetWidth = options?.targetWidth ?? 680;
+  const maxChars = options?.maxChars ?? 380000;
+
+  const pdfjsLib = await getPdfJs();
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(bytes.slice(0)),
+    disableFontFace: false,
+  });
+  const pdf = await loadingTask.promise;
+
+  try {
+    const pageCount = pdf.numPages;
+    const pageTexts: string[] = new Array(pageCount).fill('');
+
+    const renderThumbPromise = renderFirstPage && pageCount >= 1
+      ? (async (): Promise<PdfFirstPageResult | undefined> => {
+          try {
+            const page = await pdf.getPage(1);
+            const baseViewport = page.getViewport({ scale: 1 });
+            const scale = Math.min(2.0, Math.max(0.45, targetWidth / Math.max(1, baseViewport.width)));
+            const viewport = page.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.floor(viewport.width));
+            canvas.height = Math.max(1, Math.floor(viewport.height));
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+            }
+            return {
+              dataUrl: canvas.toDataURL('image/jpeg', 0.8),
+              pageCount,
+              width: canvas.width,
+              height: canvas.height,
+            };
+          } catch {
+            return undefined;
+          }
+        })()
+      : Promise.resolve(undefined);
+
+    const extractPagesPromise = (async () => {
+      const batchSize = 8;
+      let totalChars = 0;
+      for (let start = 1; start <= pageCount; start += batchSize) {
+        if (totalChars >= maxChars) break;
+        const end = Math.min(pageCount, start + batchSize - 1);
+        const batch = Array.from({ length: end - start + 1 }, (_, idx) => start + idx);
+        const results = await Promise.all(
+          batch.map(async (pageNum) => {
+            const page = await pdf.getPage(pageNum);
+            const content = await page.getTextContent();
+            const strings = content.items
+              .map((item) => ('str' in item ? item.str : ''))
+              .filter(Boolean);
+            const pageText = strings.join(' ').replace(/\s+/g, ' ').trim();
+            return { pageNum, formatted: pageText ? `[Page ${pageNum}]\n${pageText}` : '' };
+          }),
+        );
+        for (const r of results) {
+          if (r.formatted) {
+            pageTexts[r.pageNum - 1] = r.formatted;
+            totalChars += r.formatted.length + 2;
+          }
+        }
+      }
+    })();
+
+    const [firstPageThumbnail] = await Promise.all([renderThumbPromise, extractPagesPromise]);
+    const joined = pageTexts.filter(Boolean).join('\n\n').replace(/\u0000/g, '').trim();
+    const extractedText = joined.length <= maxChars ? joined : joined.slice(0, maxChars);
+
+    return {
+      extractedText,
+      pageCount: Math.max(1, pageCount),
+      firstPageThumbnail,
+    };
+  } finally {
+    try {
+      await pdf.cleanup();
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      await loadingTask.destroy();
+    } catch {
+      // ignore destroy error
+    }
+  }
 }
 
 export async function renderPdfFirstPageThumbnail(

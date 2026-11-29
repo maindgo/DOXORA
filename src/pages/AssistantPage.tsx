@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Send, ShieldCheck } from 'lucide-react';
+import { QuickUploadButton } from '../components/QuickUploadButton';
 import { useAuth } from '../context/AuthContext';
 import { apiPostJson } from '../lib/apiClient';
 
@@ -106,7 +107,7 @@ export function AssistantPage({
 
   if (documents.length === 0) {
     return (
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
+      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-4">
         <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
         <h2 className="font-display text-lg font-bold text-[#111827] dark:text-white">
           Upload a document to start chatting
@@ -115,13 +116,26 @@ export function AssistantPage({
           Chat with Documents answers strictly from your uploaded files with page and section
           citations.
         </p>
-        <button
-          type="button"
-          onClick={() => onNavigate('/app/documents')}
-          className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
-        >
-          Go to My Documents
-        </button>
+        {error && (
+          <div className="max-w-md mx-auto rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-xs text-red-700 dark:text-red-300">
+            {error}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <QuickUploadButton
+            label="Upload Document"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors disabled:opacity-50 cursor-pointer"
+            onError={(msg) => setError(msg)}
+            onUploaded={(docId) => setPrimaryDocId(docId)}
+          />
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/documents')}
+            className="px-4 py-2.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            Go to My Documents
+          </button>
+        </div>
       </div>
     );
   }
@@ -129,8 +143,8 @@ export function AssistantPage({
   return (
     <div className="space-y-5">
       {/* Document Selectors */}
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
+      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+        <div className="md:col-span-5">
           <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400 mb-1.5">
             Primary Document
           </label>
@@ -147,7 +161,7 @@ export function AssistantPage({
           </select>
         </div>
 
-        <div>
+        <div className="md:col-span-5">
           <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400 mb-1.5">
             Optional Second Document (for cross-document questions)
           </label>
@@ -165,6 +179,15 @@ export function AssistantPage({
                 </option>
               ))}
           </select>
+        </div>
+
+        <div className="md:col-span-2 flex justify-end">
+          <QuickUploadButton
+            label="Upload"
+            uploadingLabel="Uploading..."
+            onError={(msg) => setError(msg)}
+            onUploaded={(docId) => setPrimaryDocId(docId)}
+          />
         </div>
       </div>
 

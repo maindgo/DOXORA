@@ -62,6 +62,8 @@ if (isFirebaseConfigured) {
     .catch(() => undefined);
   if (firebaseConfig.storageBucket) {
     storageInstance = getStorage(app);
+    storageInstance.maxUploadRetryTime = 8000;
+    storageInstance.maxOperationRetryTime = 8000;
   }
 }
 

@@ -11,25 +11,20 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { PdfFirstPagePreview } from '../components/PdfFirstPagePreview';
 import { useAuth } from '../context/AuthContext';
-import { apiExtractFile, triggerBlobDownload } from '../lib/apiClient';
-import { storage } from '../lib/firebase';
+import { triggerBlobDownload } from '../lib/apiClient';
+import { uploadDocumentFast } from '../lib/fastUpload';
 import {
   deleteCachedPdfThumbnail,
   getCachedPdfThumbnailsMap,
-  setCachedPdfThumbnail,
   type CachedPdfThumbnail,
 } from '../lib/pdfPreviewCache';
-import { renderPdfFirstPageThumbnail } from '../lib/pdfTools';
 import {
-  createSafeId,
   formatBytes,
   formatTimestamp,
   PLAN_CONFIGS,
-  type DocumentExtension,
   type DocumentRecord,
 } from '../types/doxora';
 
@@ -37,8 +32,6 @@ interface DocumentsPageProps {
   initialDocId?: string;
   onNavigate: (path: string, docId?: string) => void;
 }
-
-const ALLOWED_EXTS: DocumentExtension[] = ['pdf', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'webp'];
 
 export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) {
   const {
@@ -138,117 +131,58 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
     setErrorMsg(null);
     setStatusMsg(null);
 
-    const file = files[0];
-    const ext = file.name.split('.').pop()?.toLowerCase() as DocumentExtension | undefined;
-    if (!ext || !ALLOWED_EXTS.includes(ext)) {
-      setErrorMsg('Unsupported file format. Upload PDF, DOCX, TXT, PNG, JPG, or WEBP.');
-      return;
-    }
-    if (file.size > maxFileBytes) {
-      setErrorMsg(`File exceeds your plan's ${formatBytes(maxFileBytes)} per-file limit.`);
-      return;
-    }
-    const currentUsed = profile?.storageUsedBytes ?? 0;
-    const currentLimit = profile?.storageLimitBytes ?? 500 * 1024 * 1024;
-    if (currentUsed + file.size > currentLimit) {
-      setErrorMsg('Uploading this file would exceed your workspace storage quota.');
-      return;
-    }
-
+    const fileList = Array.from(files);
     setUploading(true);
     setUploadProgress(null);
-    setUploadStage('Validating & extracting document text...');
+    setUploadStage(
+      fileList.length > 1
+        ? `Uploading ${fileList.length} files in parallel...`
+        : 'Extracting content & uploading...',
+    );
 
     try {
-      const extracted = await apiExtractFile(file);
-      const docId = createSafeId('doc');
-      let storagePath = '';
-      let downloadUrl = '';
-      let storageProvider: 'firebase_storage' | 'inline_preview' = 'inline_preview';
+      const results = await Promise.all(
+        fileList.map((file, idx) =>
+          uploadDocumentFast({
+            file,
+            firebaseUser,
+            isGuest,
+            profile,
+            folderId: filterFolder !== 'all' ? filterFolder : '',
+            addDocumentRecord,
+            logActivity,
+            onStageChange: idx === 0 && fileList.length === 1 ? setUploadStage : undefined,
+            onProgress: idx === 0 && fileList.length === 1 ? setUploadProgress : undefined,
+          }),
+        ),
+      );
 
-      if (!isGuest && firebaseUser && storage) {
-        try {
-          storagePath = `users/${firebaseUser.uid}/documents/${docId}/${file.name}`;
-          setUploadStage('Uploading file to Firebase Storage...');
-          const storageRef = ref(storage, storagePath);
-          await new Promise<void>((resolve, reject) => {
-            const task = uploadBytesResumable(storageRef, file, {
-              contentType: file.type || 'application/octet-stream',
-            });
-            task.on(
-              'state_changed',
-              (snapshot) => {
-                if (snapshot.totalBytes > 0) {
-                  setUploadProgress(
-                    Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100),
-                  );
-                }
-              },
-              (err) => reject(err),
-              () => resolve(),
-            );
-          });
-          downloadUrl = await getDownloadURL(storageRef);
-          storageProvider = 'firebase_storage';
-        } catch {
-          storagePath = '';
-          downloadUrl = '';
-          storageProvider = 'inline_preview';
+      setPdfThumbnails((prev) => {
+        const next = { ...prev };
+        for (const r of results) {
+          if (r.cachedThumbnail) {
+            next[r.record.id] = r.cachedThumbnail;
+          }
         }
-      } else if (isGuest) {
-        downloadUrl = URL.createObjectURL(file);
-      }
-
-      if (ext === 'pdf') {
-        try {
-          const pdfBytes = await file.arrayBuffer();
-          const firstPageThumb = await renderPdfFirstPageThumbnail(pdfBytes, 680);
-          const cached = await setCachedPdfThumbnail(docId, firstPageThumb);
-          setPdfThumbnails((prev) => ({ ...prev, [docId]: cached }));
-        } catch {
-          // ignore thumbnail pre-render failure; on-demand preview handles fallback
-        }
-      }
-
-      setUploadStage(isGuest ? 'Adding document to Guest session...' : 'Saving metadata to Firestore...');
-      await addDocumentRecord({
-        id: docId,
-        name: file.name.slice(0, 255),
-        mimeType: (file.type || 'application/octet-stream').slice(0, 128),
-        sizeBytes: file.size,
-        fileExt: ext,
-        folderId: filterFolder !== 'all' ? filterFolder : '',
-        tags: [],
-        isFavorite: false,
-        storagePath: storagePath.slice(0, 512),
-        downloadUrl: downloadUrl.slice(0, 2048),
-        storageProvider,
-        extractedText: extracted.extractedText.slice(0, 380000),
-        pageCount: extracted.pageCount,
-        previewSnippet: extracted.previewSnippet.slice(0, 480),
+        return next;
       });
 
-      await logActivity(
-        'upload',
-        `Uploaded ${file.name}`,
-        docId,
-        file.name,
-        `${extracted.pageCount} pages · ${
+      if (results.length === 1) {
+        const only = results[0];
+        const sec = (only.elapsedMs / 1000).toFixed(2);
+        setStatusMsg(
           isGuest
-            ? 'Guest Session'
-            : storageProvider === 'firebase_storage'
-              ? 'Saved to Firebase Storage'
-              : 'Indexed in Firestore'
-        }`,
-      );
-
-      setStatusMsg(
-        isGuest
-          ? `"${file.name}" uploaded and ready for Chat with Documents and AI Summarise.`
-          : storageProvider === 'firebase_storage'
-            ? `"${file.name}" uploaded to Firebase Storage and indexed.`
-            : `"${file.name}" extracted and indexed in Firestore.`,
-      );
+            ? `"${only.record.name}" ready in ${sec}s for Chat with Documents and AI Summarise.`
+            : only.record.storageProvider === 'firebase_storage'
+              ? `"${only.record.name}" uploaded to Firebase Storage and indexed in ${sec}s.`
+              : `"${only.record.name}" extracted and indexed in ${sec}s.`,
+        );
+      } else {
+        const maxSec = (Math.max(...results.map((r) => r.elapsedMs)) / 1000).toFixed(2);
+        setStatusMsg(
+          `${results.length} documents uploaded and indexed in ${maxSec}s.`,
+        );
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
@@ -320,14 +254,23 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
 
   return (
     <div className="space-y-6">
-      {/* Header + Upload */}
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Header + Upload (supports drag & drop and multi-file) */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          void handleFileUpload(e.dataTransfer.files);
+        }}
+        className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
         <div className="space-y-1">
           <h1 className="font-display text-xl font-bold text-[#111827] dark:text-white">
             My Documents &amp; Upload
           </h1>
           <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
-            Upload PDF, DOCX, TXT, PNG, JPG, or WEBP files (max {formatBytes(maxFileBytes)}).
+            Drop or upload PDF, DOCX, TXT, PNG, JPG, or WEBP files (max {formatBytes(maxFileBytes)}).
           </p>
         </div>
 
@@ -335,6 +278,7 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
           <input
             ref={fileInputRef}
             type="file"
+            multiple
             accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp"
             onChange={(e) => handleFileUpload(e.target.files)}
             className="hidden"

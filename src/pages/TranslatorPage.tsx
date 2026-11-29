@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Download, Languages, Save } from 'lucide-react';
+import { QuickUploadButton } from '../components/QuickUploadButton';
 import { useAuth } from '../context/AuthContext';
 import { apiPostJson, exportMarkdownToDocx, triggerBlobDownload } from '../lib/apiClient';
 
@@ -81,18 +82,31 @@ export function TranslatorPage({
 
   if (documents.length === 0) {
     return (
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
+      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-4">
         <Languages className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
         <h2 className="font-display text-lg font-bold text-[#111827] dark:text-white">
           Upload a document to translate
         </h2>
-        <button
-          type="button"
-          onClick={() => onNavigate('/app/documents')}
-          className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
-        >
-          Go to My Documents
-        </button>
+        {error && (
+          <div className="max-w-md mx-auto rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-xs text-red-700 dark:text-red-300">
+            {error}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <QuickUploadButton
+            label="Upload Document"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors disabled:opacity-50 cursor-pointer"
+            onError={(msg) => setError(msg)}
+            onUploaded={(docId) => setSelectedId(docId)}
+          />
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/documents')}
+            className="px-4 py-2.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            Go to My Documents
+          </button>
+        </div>
       </div>
     );
   }
@@ -135,14 +149,21 @@ export function TranslatorPage({
             </select>
           </div>
 
-          <button
-            type="button"
-            disabled={loading || !selectedDoc}
-            onClick={handleTranslate}
-            className="px-5 py-2.5 text-sm font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
-          >
-            {loading ? 'Translating...' : `Translate to ${targetLanguage}`}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <QuickUploadButton
+              label="Upload New"
+              onError={(msg) => setError(msg)}
+              onUploaded={(docId) => setSelectedId(docId)}
+            />
+            <button
+              type="button"
+              disabled={loading || !selectedDoc}
+              onClick={handleTranslate}
+              className="flex-1 px-5 py-2.5 text-sm font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              {loading ? 'Translating...' : `Translate to ${targetLanguage}`}
+            </button>
+          </div>
         </div>
 
         <p className="text-xs text-[#64748B] dark:text-slate-400">

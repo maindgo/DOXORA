@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { diffLines } from 'diff';
 import { FileDiff, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiExtractFile } from '../lib/apiClient';
+import { extractFileFast } from '../lib/fastUpload';
 
 export function ComparePage() {
   const { documents, logActivity } = useAuth();
@@ -19,7 +19,7 @@ export function ComparePage() {
     setError(null);
     setLoadingSide(side);
     try {
-      const res = await apiExtractFile(files[0]);
+      const res = await extractFileFast(files[0], { renderPdfThumb: false });
       if (side === 'left') {
         setLeftText(res.extractedText);
         setLeftLabel(files[0].name);

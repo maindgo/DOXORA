@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Copy, Download, FilePenLine, Save } from 'lucide-react';
+import { QuickUploadButton } from '../components/QuickUploadButton';
 import { useAuth } from '../context/AuthContext';
 import { apiPostJson, exportMarkdownToDocx, triggerBlobDownload } from '../lib/apiClient';
 
@@ -132,9 +133,18 @@ export function CreatorPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400 mb-1">
-              Reference File (Optional)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400">
+                Reference File (Optional)
+              </label>
+              <QuickUploadButton
+                label="Upload"
+                uploadingLabel="Uploading..."
+                className="text-xs font-medium text-[#2563EB] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                onError={(msg) => setError(msg)}
+                onUploaded={(docId) => setSourceDocId(docId)}
+              />
+            </div>
             <select
               value={sourceDocId}
               onChange={(e) => setSourceDocId(e.target.value)}

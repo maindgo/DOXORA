@@ -245,7 +245,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setGuestTokenGetter(() => guestTokenRef.current);
-    setGuestTokenRefresher(() => refreshGuestSessionToken());
+    setGuestTokenRefresher(refreshGuestSessionToken);
     return () => {
       setGuestTokenGetter(null);
       setGuestTokenRefresher(null);
@@ -1042,17 +1042,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!firebaseUser || !db) return;
     const docPath = `users/${firebaseUser.uid}/documents/${record.id}`;
     try {
-      await setDoc(doc(db, 'users', firebaseUser.uid, 'documents', record.id), {
-        ...record,
-        ownerId: firebaseUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'users', firebaseUser.uid), {
-        storageUsedBytes: (profile?.storageUsedBytes ?? 0) + record.sizeBytes,
-        lastActiveAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await Promise.all([
+        setDoc(doc(db, 'users', firebaseUser.uid, 'documents', record.id), {
+          ...record,
+          ownerId: firebaseUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+        updateDoc(doc(db, 'users', firebaseUser.uid), {
+          storageUsedBytes: (profile?.storageUsedBytes ?? 0) + record.sizeBytes,
+          lastActiveAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      ]);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, docPath);
     }

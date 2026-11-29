@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Download, FileSearch, Save } from 'lucide-react';
+import { QuickUploadButton } from '../components/QuickUploadButton';
 import { useAuth } from '../context/AuthContext';
 import { apiPostJson, triggerBlobDownload } from '../lib/apiClient';
+import { uploadDocumentFast } from '../lib/fastUpload';
 
 interface AnalysisResult {
   shortSummary: string;
@@ -20,10 +22,20 @@ export function AnalyzerPage({
   initialDocId?: string;
   onNavigate: (path: string) => void;
 }) {
-  const { documents, logActivity, incrementAiUsage, saveDraftRecord } = useAuth();
+  const {
+    firebaseUser,
+    isGuest,
+    profile,
+    documents,
+    addDocumentRecord,
+    logActivity,
+    incrementAiUsage,
+    saveDraftRecord,
+  } = useAuth();
   const [selectedId, setSelectedId] = useState(initialDocId || documents[0]?.id || '');
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
@@ -34,23 +46,56 @@ export function AnalyzerPage({
 
   const selectedDoc = documents.find((d) => d.id === selectedId);
 
-  const runAnalysis = async () => {
-    if (!selectedDoc) return;
+  const runAnalysisForDoc = async (docMeta: { id: string; name: string; extractedText: string }) => {
     setLoading(true);
     setError(null);
     setSavedNotice(null);
     try {
       const data = await apiPostJson<AnalysisResult>('/api/ai/analyze', {
-        documentName: selectedDoc.name,
-        extractedText: selectedDoc.extractedText,
+        documentName: docMeta.name,
+        extractedText: docMeta.extractedText,
       });
       setResult(data);
       await incrementAiUsage();
-      await logActivity('analyze', `Summarised ${selectedDoc.name}`, selectedDoc.id, selectedDoc.name);
+      void logActivity('analyze', `Summarised ${docMeta.name}`, docMeta.id, docMeta.name).catch(
+        () => undefined,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Document summary failed.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const runAnalysis = async () => {
+    if (!selectedDoc) return;
+    await runAnalysisForDoc(selectedDoc);
+  };
+
+  const handleDroppedFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    setSavedNotice(null);
+    setUploading(true);
+    try {
+      const res = await uploadDocumentFast({
+        file: files[0],
+        firebaseUser,
+        isGuest,
+        profile,
+        addDocumentRecord,
+        logActivity,
+      });
+      setSelectedId(res.record.id);
+      await runAnalysisForDoc({
+        id: res.record.id,
+        name: res.record.name,
+        extractedText: res.record.extractedText,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -86,28 +131,65 @@ export function AnalyzerPage({
 
   if (documents.length === 0) {
     return (
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-3">
+      <div
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void handleDroppedFiles(e.dataTransfer.files);
+        }}
+        className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-4"
+      >
         <FileSearch className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
-        <h2 className="font-display text-lg font-bold text-[#111827] dark:text-white">
-          No documents available to summarise
-        </h2>
-        <button
-          type="button"
-          onClick={() => onNavigate('/app/documents')}
-          className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
-        >
-          Upload a Document
-        </button>
+        <div className="space-y-1">
+          <h2 className="font-display text-lg font-bold text-[#111827] dark:text-white">
+            Upload a document to summarise instantly
+          </h2>
+          <p className="text-xs text-[#64748B] dark:text-slate-400">
+            Drop a PDF, DOCX, TXT, or image here or click below to upload and summarise in seconds.
+          </p>
+        </div>
+        {error && (
+          <div className="max-w-md mx-auto rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-xs text-red-700 dark:text-red-300">
+            {error}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <QuickUploadButton
+            label="Upload & AI Summarise"
+            uploadingLabel="Uploading..."
+            disabled={loading || uploading}
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors disabled:opacity-50 cursor-pointer"
+            onError={(msg) => setError(msg)}
+            onUploaded={(docId, meta) => {
+              setSelectedId(docId);
+              void runAnalysisForDoc({ id: docId, name: meta.name, extractedText: meta.extractedText });
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/documents')}
+            className="px-4 py-2.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            Go to My Documents
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void handleDroppedFiles(e.dataTransfer.files);
+        }}
+        className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4"
+      >
         <div className="flex-1 space-y-1.5">
           <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400">
-            Select Document to Summarise
+            Select or Upload Document to Summarise
           </label>
           <select
             value={selectedId}
@@ -122,14 +204,26 @@ export function AnalyzerPage({
           </select>
         </div>
 
-        <button
-          type="button"
-          disabled={loading || !selectedDoc}
-          onClick={runAnalysis}
-          className="px-5 py-2.5 text-sm font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer whitespace-nowrap"
-        >
-          {loading ? 'Summarising...' : 'AI Summarise'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <QuickUploadButton
+            label="Upload New"
+            uploadingLabel="Uploading..."
+            disabled={loading || uploading}
+            onError={(msg) => setError(msg)}
+            onUploaded={(docId, meta) => {
+              setSelectedId(docId);
+              void runAnalysisForDoc({ id: docId, name: meta.name, extractedText: meta.extractedText });
+            }}
+          />
+          <button
+            type="button"
+            disabled={loading || uploading || !selectedDoc}
+            onClick={runAnalysis}
+            className="px-5 py-2.5 text-sm font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+          >
+            {uploading ? 'Uploading...' : loading ? 'Summarising...' : 'AI Summarise'}
+          </button>
+        </div>
       </div>
 
       {error && (

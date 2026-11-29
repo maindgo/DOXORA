@@ -64,15 +64,21 @@ export function PdfToolsPage() {
     if (!files) return;
     setError(null);
     setResultMsg(null);
-    const added: { name: string; buffer: ArrayBuffer; size: number }[] = [];
+    const validFiles: File[] = [];
     for (const f of Array.from(files)) {
       if (!f.name.toLowerCase().endsWith('.pdf')) {
         setError('Only PDF files can be added to the merge queue.');
         continue;
       }
-      const buffer = await f.arrayBuffer();
-      added.push({ name: f.name, buffer, size: f.size });
+      validFiles.push(f);
     }
+    const added = await Promise.all(
+      validFiles.map(async (f) => ({
+        name: f.name,
+        buffer: await f.arrayBuffer(),
+        size: f.size,
+      })),
+    );
     if (added.length > 0 && !mergeOutputName.trim()) {
       setMergeOutputName(`${sanitizeFilenamePart(added[0].name)}_merged`);
     }
@@ -91,14 +97,19 @@ export function PdfToolsPage() {
     setBusy(true);
     try {
       const buffer = await file.arrayBuffer();
-      const rendered = await renderPdfThumbnails(buffer, 50, 0.42);
       setActiveFileName(file.name);
       setActiveBuffer(buffer);
+      setPreviews([]);
+      setBusy(false);
+
+      const rendered = await renderPdfThumbnails(buffer, 50, 0.42, (total, batch) => {
+        setPageCount(total);
+        setPreviews(batch);
+      });
       setPageCount(rendered.pageCount);
       setPreviews(rendered.previews);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to read PDF file.');
-    } finally {
       setBusy(false);
     }
   };
