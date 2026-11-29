@@ -148,6 +148,13 @@
           "type": "string",
           "maxLength": 500
         },
+        "maintenanceSchedule": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "maintenanceUpdateItems": {
+          "type": "array"
+        },
         "announcementEnabled": {
           "type": "boolean"
         },

@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   Ban,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Eye,
@@ -36,6 +37,8 @@ import { db } from '../lib/firebase';
 import {
   DEFAULT_ANNOUNCEMENT_TEXT,
   DEFAULT_MAINTENANCE_MESSAGE,
+  DEFAULT_MAINTENANCE_SCHEDULE,
+  DEFAULT_MAINTENANCE_UPDATE_ITEMS,
   formatBytes,
   formatTimestamp,
   PRIMARY_ADMIN_EMAIL,
@@ -149,6 +152,15 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
   const [maintDraftMsg, setMaintDraftMsg] = useState(
     platformConfig.maintenanceMessage || DEFAULT_MAINTENANCE_MESSAGE,
   );
+  const [maintScheduleDraft, setMaintScheduleDraft] = useState(
+    platformConfig.maintenanceSchedule || DEFAULT_MAINTENANCE_SCHEDULE,
+  );
+  const [maintUpdatesDraft, setMaintUpdatesDraft] = useState(
+    (platformConfig.maintenanceUpdateItems && platformConfig.maintenanceUpdateItems.length > 0
+      ? platformConfig.maintenanceUpdateItems
+      : DEFAULT_MAINTENANCE_UPDATE_ITEMS
+    ).join('\n'),
+  );
   const [maintReason, setMaintReason] = useState('');
   const [maintConfirmOpen, setMaintConfirmOpen] = useState(false);
   const [nextMaintState, setNextMaintState] = useState<boolean>(!platformConfig.maintenanceMode);
@@ -166,6 +178,13 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
 
   useEffect(() => {
     setMaintDraftMsg(platformConfig.maintenanceMessage || DEFAULT_MAINTENANCE_MESSAGE);
+    setMaintScheduleDraft(platformConfig.maintenanceSchedule || DEFAULT_MAINTENANCE_SCHEDULE);
+    setMaintUpdatesDraft(
+      (platformConfig.maintenanceUpdateItems && platformConfig.maintenanceUpdateItems.length > 0
+        ? platformConfig.maintenanceUpdateItems
+        : DEFAULT_MAINTENANCE_UPDATE_ITEMS
+      ).join('\n'),
+    );
     setAnnounceEnabledDraft(platformConfig.announcementEnabled);
     setAnnounceTextDraft(platformConfig.announcementText || DEFAULT_ANNOUNCEMENT_TEXT);
     setPhase2VisibleDraft(platformConfig.phase2Visible);
@@ -390,6 +409,16 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
     }
   };
 
+  const parsedUpdateItemsDraft = useMemo(
+    () =>
+      maintUpdatesDraft
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(0, 10),
+    [maintUpdatesDraft],
+  );
+
   const handleSaveMaintenance = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!maintReason.trim()) {
@@ -405,6 +434,11 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
         nextConfig: {
           maintenanceMode: nextMaintState,
           maintenanceMessage: maintDraftMsg || DEFAULT_MAINTENANCE_MESSAGE,
+          maintenanceSchedule: maintScheduleDraft || DEFAULT_MAINTENANCE_SCHEDULE,
+          maintenanceUpdateItems:
+            parsedUpdateItemsDraft.length > 0
+              ? parsedUpdateItemsDraft
+              : DEFAULT_MAINTENANCE_UPDATE_ITEMS,
           announcementEnabled: platformConfig.announcementEnabled,
           announcementText: platformConfig.announcementText || DEFAULT_ANNOUNCEMENT_TEXT,
           phase2Visible: platformConfig.phase2Visible,
@@ -448,6 +482,11 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
         nextConfig: {
           maintenanceMode: platformConfig.maintenanceMode,
           maintenanceMessage: maintDraftMsg || platformConfig.maintenanceMessage,
+          maintenanceSchedule: maintScheduleDraft || DEFAULT_MAINTENANCE_SCHEDULE,
+          maintenanceUpdateItems:
+            parsedUpdateItemsDraft.length > 0
+              ? parsedUpdateItemsDraft
+              : DEFAULT_MAINTENANCE_UPDATE_ITEMS,
           announcementEnabled: overrides?.announcementEnabled ?? announceEnabledDraft,
           announcementText: overrides?.announcementText ?? announceTextDraft,
           phase2Visible: overrides?.phase2Visible ?? phase2VisibleDraft,
@@ -1293,57 +1332,142 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
 
           {/* 5. MAINTENANCE CONTROL */}
           {section === 'maintenance' && (
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-base font-bold text-[#111827] dark:text-white">
-                    Global Maintenance Mode Control
-                  </h2>
-                  <p className="text-xs text-[#64748B] dark:text-slate-400">
-                    When enabled, all registered users and guests are blocked from workspace tools,
-                    Firestore writes, and backend APIs and see only the Maintenance Page.
-                    Administrator ({adminEmail}) retains full bypass access.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNextMaintState(!platformConfig.maintenanceMode);
-                    setMaintReason('');
-                    setMaintConfirmOpen(true);
-                  }}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap cursor-pointer ${
-                    platformConfig.maintenanceMode
-                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                      : 'bg-amber-600 hover:bg-amber-700'
-                  }`}
-                >
-                  {platformConfig.maintenanceMode
-                    ? 'Disable Maintenance Mode'
-                    : 'Enable Maintenance Mode'}
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-xs font-medium text-[#64748B]">
-                  Maintenance Page Description
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={500}
-                  value={maintDraftMsg}
-                  onChange={(e) => setMaintDraftMsg(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                />
-                <div className="flex justify-end">
+            <div className="space-y-5">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-[#111827] dark:text-white">
+                      Global Maintenance Mode Control
+                    </h2>
+                    <p className="text-xs text-[#64748B] dark:text-slate-400">
+                      When enabled, all registered users and guests are blocked from workspace tools,
+                      Firestore writes, and backend APIs and see only the Maintenance Page.
+                      Administrator ({adminEmail}) retains full bypass access.
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    disabled={actionBusy}
-                    onClick={() => handleSavePlatformSettings('Updated maintenance page message')}
-                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    onClick={() => {
+                      setNextMaintState(!platformConfig.maintenanceMode);
+                      setMaintReason('');
+                      setMaintConfirmOpen(true);
+                    }}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap cursor-pointer ${
+                      platformConfig.maintenanceMode
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : 'bg-amber-600 hover:bg-amber-700'
+                    }`}
                   >
-                    Save Maintenance Message
+                    {platformConfig.maintenanceMode
+                      ? 'Disable Maintenance Mode'
+                      : 'Enable Maintenance Mode'}
                   </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#64748B]">
+                      Scheduled Window / Timing
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={maintScheduleDraft}
+                      onChange={(e) => setMaintScheduleDraft(e.target.value)}
+                      placeholder="e.g. Scheduled Maintenance · Expected back online in 30 minutes"
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#64748B]">
+                      Maintenance Page Description
+                    </label>
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={maintDraftMsg}
+                      onChange={(e) => setMaintDraftMsg(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#64748B]">
+                      New Update includes (one item per line, max 10)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={maintUpdatesDraft}
+                      onChange={(e) => setMaintUpdatesDraft(e.target.value)}
+                      placeholder={'Item 1\nItem 2\nItem 3\nItem 4'}
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() =>
+                        handleSavePlatformSettings('Updated maintenance page schedule and update details')
+                      }
+                      className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
+                    >
+                      Save Maintenance Details
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Admin Live Preview of Maintenance Information Shown to Users */}
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-[#111827] dark:text-white">
+                    Maintenance Page Information (User &amp; Admin View)
+                  </h3>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold ${
+                      platformConfig.maintenanceMode
+                        ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                        : 'bg-slate-100 text-[#64748B] dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {platformConfig.maintenanceMode ? 'Live for Users' : 'Standby Preview'}
+                  </span>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-5 space-y-4">
+                  <div className="flex items-start gap-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 text-xs">
+                    <CalendarClock className="w-4 h-4 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold text-[#111827] dark:text-white">Scheduled</p>
+                      <p className="text-[#64748B] dark:text-slate-300">
+                        {maintScheduleDraft.trim() || DEFAULT_MAINTENANCE_SCHEDULE}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">
+                    {maintDraftMsg.trim() || DEFAULT_MAINTENANCE_MESSAGE}
+                  </p>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#111827] dark:text-white">
+                      New Update includes:
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-[#64748B] dark:text-slate-300">
+                      {(parsedUpdateItemsDraft.length > 0
+                        ? parsedUpdateItemsDraft
+                        : DEFAULT_MAINTENANCE_UPDATE_ITEMS
+                      ).map((item, idx) => (
+                        <li key={`${idx}-${item.slice(0, 12)}`} className="flex items-start gap-2">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA] shrink-0 mt-0.5" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               </div>
             </div>

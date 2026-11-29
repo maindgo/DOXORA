@@ -94,6 +94,14 @@ export const DEFAULT_ANNOUNCEMENT_TEXT =
   'NEW UPDATE COMING SOON! IF YOU HAVE ANY SUGGESTIONS OR COMPLAINTS ABOUT THE APP, YOU CAN CONTACT US AT support.maindgo@gmail.com. FEEL FREE TO SHARE YOUR OPINIONS WITH US. WE APPRECIATE YOUR SUGGESTIONS!';
 export const DEFAULT_MAINTENANCE_MESSAGE =
   'MAINDGO is currently undergoing scheduled maintenance to improve your experience. We are working to bring you a better, faster and more reliable platform.';
+export const DEFAULT_MAINTENANCE_SCHEDULE =
+  'Scheduled Maintenance Window · Active Upgrade in Progress';
+export const DEFAULT_MAINTENANCE_UPDATE_ITEMS: string[] = [
+  'Improved Guest Mode reliability and persistent browser sessions',
+  'Upgraded Security Center protections and account monitoring',
+  'Infrastructure preparation for upcoming Phase 2 document tools',
+  'General performance improvements and stability refinements',
+];
 
 export interface UserProfile {
   uid: string;
@@ -121,6 +129,8 @@ export interface PlatformConfig {
   id: 'platformConfig';
   maintenanceMode: boolean;
   maintenanceMessage: string;
+  maintenanceSchedule?: string;
+  maintenanceUpdateItems?: string[];
   announcementEnabled: boolean;
   announcementText: string;
   phase2Visible: boolean;

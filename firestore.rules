@@ -115,12 +115,19 @@ service cloud.firestore {
           'announcementText', 'phase2Visible', 'updatedByUid', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'maintenanceMode', 'maintenanceMessage', 'announcementEnabled',
+          'id', 'maintenanceMode', 'maintenanceMessage', 'maintenanceSchedule',
+          'maintenanceUpdateItems', 'announcementEnabled',
           'announcementText', 'phase2Visible', 'updatedByUid', 'updatedAt'
         ])
         && data.id == 'platformConfig'
         && data.maintenanceMode is bool
         && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500
+        && (!('maintenanceSchedule' in data) || (data.maintenanceSchedule is string && data.maintenanceSchedule.size() <= 160))
+        && (!('maintenanceUpdateItems' in data) || (
+          data.maintenanceUpdateItems is list
+          && data.maintenanceUpdateItems.size() <= 10
+          && (data.maintenanceUpdateItems.size() == 0 || (data.maintenanceUpdateItems[0] is string && data.maintenanceUpdateItems[0].size() <= 200))
+        ))
         && data.announcementEnabled is bool
         && data.announcementText is string && data.announcementText.size() <= 500
         && data.phase2Visible is bool

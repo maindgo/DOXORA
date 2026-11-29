@@ -305,11 +305,19 @@ export async function updatePlatformConfigAdmin(input: {
     throw new Error('A reason is required when updating platform settings.');
   }
 
+  const cleanSchedule = (nextConfig.maintenanceSchedule || '').trim().slice(0, 160);
+  const cleanUpdates = (nextConfig.maintenanceUpdateItems || [])
+    .map((item) => item.trim().slice(0, 200))
+    .filter(Boolean)
+    .slice(0, 10);
+
   try {
     await setDoc(doc(db, 'system', 'platformConfig'), {
       id: 'platformConfig',
       maintenanceMode: nextConfig.maintenanceMode,
       maintenanceMessage: nextConfig.maintenanceMessage.trim().slice(0, 500),
+      maintenanceSchedule: cleanSchedule,
+      maintenanceUpdateItems: cleanUpdates,
       announcementEnabled: nextConfig.announcementEnabled,
       announcementText: nextConfig.announcementText.trim().slice(0, 500),
       phase2Visible: nextConfig.phase2Visible,

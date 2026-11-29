@@ -22,6 +22,8 @@ export interface AuthenticatedRequest extends Request {
 export interface ServerPlatformConfig {
   maintenanceMode: boolean;
   maintenanceMessage: string;
+  maintenanceSchedule: string;
+  maintenanceUpdateItems: string[];
   announcementEnabled: boolean;
   announcementText: string;
   phase2Visible: boolean;
@@ -46,6 +48,13 @@ const DEFAULT_SERVER_CONFIG: ServerPlatformConfig = {
   maintenanceMode: false,
   maintenanceMessage:
     'MAINDGO is currently undergoing scheduled maintenance to improve your experience. We are working to bring you a better, faster and more reliable platform.',
+  maintenanceSchedule: 'Scheduled Maintenance Window · Active Upgrade in Progress',
+  maintenanceUpdateItems: [
+    'Improved Guest Mode reliability and persistent browser sessions',
+    'Upgraded Security Center protections and account monitoring',
+    'Infrastructure preparation for upcoming Phase 2 document tools',
+    'General performance improvements and stability refinements',
+  ],
   announcementEnabled: true,
   announcementText:
     'NEW UPDATE COMING SOON! IF YOU HAVE ANY SUGGESTIONS OR COMPLAINTS ABOUT THE APP, YOU CAN CONTACT US AT support.maindgo@gmail.com. FEEL FREE TO SHARE YOUR OPINIONS WITH US. WE APPRECIATE YOUR SUGGESTIONS!',
@@ -168,6 +177,7 @@ interface FirestoreRestField {
   stringValue?: string;
   integerValue?: string;
   doubleValue?: number;
+  arrayValue?: { values?: FirestoreRestField[] };
 }
 
 function readRestBool(fields: Record<string, FirestoreRestField> | undefined, key: string, fallback: boolean): boolean {
@@ -178,6 +188,19 @@ function readRestBool(fields: Record<string, FirestoreRestField> | undefined, ke
 function readRestString(fields: Record<string, FirestoreRestField> | undefined, key: string, fallback: string): string {
   const val = fields?.[key]?.stringValue;
   return typeof val === 'string' ? val : fallback;
+}
+
+function readRestStringArray(
+  fields: Record<string, FirestoreRestField> | undefined,
+  key: string,
+  fallback: string[],
+): string[] {
+  const arr = fields?.[key]?.arrayValue?.values;
+  if (!Array.isArray(arr) || arr.length === 0) return fallback;
+  const strings = arr
+    .map((v) => (typeof v?.stringValue === 'string' ? v.stringValue.trim() : ''))
+    .filter(Boolean);
+  return strings.length > 0 ? strings : fallback;
 }
 
 function readRestNumber(fields: Record<string, FirestoreRestField> | undefined, key: string, fallback: number): number {
@@ -220,6 +243,16 @@ export async function fetchPlatformConfigFromFirestore(): Promise<ServerPlatform
         fields,
         'maintenanceMessage',
         DEFAULT_SERVER_CONFIG.maintenanceMessage,
+      ),
+      maintenanceSchedule: readRestString(
+        fields,
+        'maintenanceSchedule',
+        DEFAULT_SERVER_CONFIG.maintenanceSchedule,
+      ),
+      maintenanceUpdateItems: readRestStringArray(
+        fields,
+        'maintenanceUpdateItems',
+        DEFAULT_SERVER_CONFIG.maintenanceUpdateItems,
       ),
       announcementEnabled: readRestBool(fields, 'announcementEnabled', true),
       announcementText: readRestString(

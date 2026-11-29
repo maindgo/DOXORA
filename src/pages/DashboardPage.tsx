@@ -1,12 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  CreditCard,
   FileSearch,
   FileText,
-  Megaphone,
   MessageSquareText,
-  Rocket,
   Scissors,
   Search,
   Star,
@@ -20,16 +17,7 @@ interface DashboardPageProps {
 }
 
 export function DashboardPage({ onNavigate }: DashboardPageProps) {
-  const {
-    profile,
-    firebaseUser,
-    isGuest,
-    documents,
-    activities,
-    folders,
-    platformConfig,
-    publicNotices,
-  } = useAuth();
+  const { profile, firebaseUser, isGuest, documents, activities, folders } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
 
   const favorites = useMemo(() => documents.filter((d) => d.isFavorite), [documents]);
@@ -351,113 +339,6 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           </section>
         </div>
       </div>
-
-      {/* Upcoming Updates & Roadmap Overview (User Page) */}
-      {(platformConfig.phase2Visible || publicNotices.length > 0) && (
-        <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
-                <Rocket className="w-4 h-4" />
-                <span>Updates &amp; Roadmap Overview</span>
-              </div>
-              <h2 className="font-display text-lg font-bold text-[#111827] dark:text-white">
-                What&apos;s Coming Next in MAINDGO · DOXORA
-              </h2>
-              <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Preview upcoming Phase 2 document tools, subscription plans, and latest platform notices.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {platformConfig.phase2Visible && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/app/phase-2')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-                >
-                  <span>Explore Phase 2 Preview</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onNavigate('/app/plans')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#111827] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                <CreditCard className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
-                <span>Plans (Coming Soon)</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate('/app/phase-2')}
-              className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#2563EB] transition-colors text-left space-y-1 cursor-pointer"
-            >
-              <p className="text-xs font-semibold text-[#111827] dark:text-white">
-                AI Document Creator &amp; Extractor
-              </p>
-              <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                Phase 2 · Coming Soon
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('/app/phase-2')}
-              className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#2563EB] transition-colors text-left space-y-1 cursor-pointer"
-            >
-              <p className="text-xs font-semibold text-[#111827] dark:text-white">
-                Compare, Translate &amp; Grammar Checker
-              </p>
-              <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                Phase 2 · Coming Soon
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('/app/plans')}
-              className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#2563EB] transition-colors text-left space-y-1 cursor-pointer"
-            >
-              <p className="text-xs font-semibold text-[#111827] dark:text-white">
-                Plus, Pro &amp; Business Plans
-              </p>
-              <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-                Expanded storage &amp; quotas · Coming Soon
-              </p>
-            </button>
-          </div>
-
-          {publicNotices.length > 0 && (
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <p className="text-xs font-semibold text-[#111827] dark:text-white inline-flex items-center gap-1.5">
-                <Megaphone className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
-                <span>Latest Platform Announcements</span>
-              </p>
-              <div className="space-y-2">
-                {publicNotices.slice(0, 3).map((notice) => (
-                  <div
-                    key={notice.id}
-                    className="rounded-xl bg-slate-50 dark:bg-slate-900/60 px-4 py-3 text-xs space-y-0.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#111827] dark:text-white">
-                        {notice.title}
-                      </span>
-                      <span className="text-[10px] text-[#64748B] dark:text-slate-400">
-                        {formatTimestamp(notice.createdAt)}
-                      </span>
-                    </div>
-                    <p className="text-[#64748B] dark:text-slate-300">{notice.body}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
     </div>
   );
 }
