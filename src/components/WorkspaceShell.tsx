@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
-  BookOpen,
   CreditCard,
   FileDiff,
   FilePenLine,
@@ -16,7 +15,6 @@ import {
   Menu,
   MessageSquareText,
   Moon,
-  Receipt,
   Scissors,
   Settings,
   ShieldCheck,
@@ -38,31 +36,29 @@ import { formatBytes } from '../types/doxora';
 export interface NavItem {
   path: string;
   label: string;
-  group: 'Core Workspace' | 'More Tools' | 'Account' | 'Administration';
+  group: 'Core Workspace' | 'AI & More Tools' | 'Account' | 'Administration';
   icon: React.ComponentType<{ className?: string }>;
   comingSoon?: boolean;
   adminOnly?: boolean;
 }
 
 export const WORKSPACE_NAV_ITEMS: NavItem[] = [
-  // Phase 1 Core Focus
+  // Active Workspace Features
   { path: '/app', label: 'Dashboard', group: 'Core Workspace', icon: LayoutDashboard },
-  { path: '/app/transactions', label: 'Transactions & Invoices', group: 'Core Workspace', icon: Receipt },
-  { path: '/app/accounting', label: 'Accounting & Ledgers', group: 'Core Workspace', icon: BookOpen },
   { path: '/app/documents', label: 'Document Library', group: 'Core Workspace', icon: Files },
-  { path: '/app/assistant', label: 'Chat with Documents', group: 'Core Workspace', icon: MessageSquareText },
-  { path: '/app/analyzer', label: 'AI Summarise', group: 'Core Workspace', icon: FileSearch },
   { path: '/app/pdf-tools', label: 'PDF Merge / Split / Compress', group: 'Core Workspace', icon: Scissors },
   { path: '/app/folders', label: 'Favorites & Folders', group: 'Core Workspace', icon: FolderHeart },
   { path: '/app/history', label: 'Activity History', group: 'Core Workspace', icon: History },
 
-  // Phase 2 — Coming Soon
-  { path: '/app/phase-2', label: 'Phase 2 · Coming Soon', group: 'More Tools', icon: Sparkles, comingSoon: true },
-  { path: '/app/creator', label: 'AI Document Creator', group: 'More Tools', icon: FilePenLine, comingSoon: true },
-  { path: '/app/extractor', label: 'Smart Data Extractor', group: 'More Tools', icon: TableProperties, comingSoon: true },
-  { path: '/app/compare', label: 'Document Comparison', group: 'More Tools', icon: FileDiff, comingSoon: true },
-  { path: '/app/translate', label: 'AI Document Translator', group: 'More Tools', icon: Languages, comingSoon: true },
-  { path: '/app/quiz', label: 'AI Quiz Generator', group: 'More Tools', icon: GraduationCap, comingSoon: true },
+  // AI & Phase 2 Tools — Coming Soon
+  { path: '/app/assistant', label: 'Chat with Documents', group: 'AI & More Tools', icon: MessageSquareText, comingSoon: true },
+  { path: '/app/analyzer', label: 'AI Summarise', group: 'AI & More Tools', icon: FileSearch, comingSoon: true },
+  { path: '/app/phase-2', label: 'All Upcoming AI Tools', group: 'AI & More Tools', icon: Sparkles, comingSoon: true },
+  { path: '/app/creator', label: 'AI Document Creator', group: 'AI & More Tools', icon: FilePenLine, comingSoon: true },
+  { path: '/app/extractor', label: 'Smart Data Extractor', group: 'AI & More Tools', icon: TableProperties, comingSoon: true },
+  { path: '/app/compare', label: 'Document Comparison', group: 'AI & More Tools', icon: FileDiff, comingSoon: true },
+  { path: '/app/translate', label: 'AI Document Translator', group: 'AI & More Tools', icon: Languages, comingSoon: true },
+  { path: '/app/quiz', label: 'AI Quiz Generator', group: 'AI & More Tools', icon: GraduationCap, comingSoon: true },
 
   // Account
   { path: '/app/plans', label: 'Plans & Quotas', group: 'Account', icon: CreditCard, comingSoon: true },
@@ -96,7 +92,15 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
 
   const visibleNavItems = WORKSPACE_NAV_ITEMS.filter((item) => {
     if (item.adminOnly && !isAdmin) return false;
-    if (item.group === 'More Tools' && !platformConfig.phase2Visible && !isAdmin) return false;
+    if (
+      item.group === 'AI & More Tools' &&
+      item.path !== '/app/assistant' &&
+      item.path !== '/app/analyzer' &&
+      !platformConfig.phase2Visible &&
+      !isAdmin
+    ) {
+      return false;
+    }
     return true;
   });
 
@@ -110,8 +114,8 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
   const storagePct = Math.min(100, Math.round((storageUsed / Math.max(1, storageLimit)) * 100));
 
   const groups: NavItem['group'][] = isAdmin
-    ? ['Administration', 'Core Workspace', 'More Tools', 'Account']
-    : ['Core Workspace', 'More Tools', 'Account'];
+    ? ['Administration', 'Core Workspace', 'AI & More Tools', 'Account']
+    : ['Core Workspace', 'AI & More Tools', 'Account'];
 
   const unreadWarnings = notifications.filter((n) => n.category === 'warning' && !n.isRead);
 
@@ -146,7 +150,7 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
           return (
             <div key={group} className="space-y-1">
               <p className="px-3 text-xs font-medium text-[#64748B] dark:text-slate-400">
-                {group === 'More Tools' ? 'More Tools · Coming Soon' : group}
+                {group === 'AI & More Tools' ? 'AI Features · Coming Soon' : group}
               </p>
               {groupItems.map((item) => {
                 const Icon = item.icon;
@@ -347,8 +351,8 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
         {isGuest && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200">
             <span>
-              You are in <span className="font-semibold">Guest Mode</span>. Files and AI results
-              remain active for this browser session.
+              You are in <span className="font-semibold">Guest Mode</span>. Your uploaded files,
+              folders, and PDF edits remain active for this browser session.
             </span>
             <button
               type="button"

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Clock, FileSearch, Files, MessageSquareText, Scissors } from 'lucide-react';
+import { ArrowLeft, Clock, Files, FolderHeart, History, Scissors } from 'lucide-react';
 
 interface PhaseTwoPanelProps {
   title: string;
@@ -13,7 +13,7 @@ export function PhaseTwoPanel({ title, description, onNavigate }: PhaseTwoPanelP
       <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 space-y-6">
         <div className="flex items-center gap-2 text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
           <Clock className="w-4 h-4 shrink-0" />
-          <span>Phase 2 · Coming Soon</span>
+          <span>AI Feature · Coming Soon</span>
         </div>
 
         <div className="space-y-2">
@@ -24,13 +24,13 @@ export function PhaseTwoPanel({ title, description, onNavigate }: PhaseTwoPanelP
             {description}
           </p>
           <p className="text-xs text-[#64748B] dark:text-slate-400 pt-1">
-            This feature is not part of Phase 1 and is planned for the upcoming Phase 2 release.
+            This AI feature is currently marked as Coming Soon and is planned for an upcoming release.
           </p>
         </div>
 
         <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
           <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">
-            Available in Phase 1 right now
+            Available right now
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
@@ -39,23 +39,15 @@ export function PhaseTwoPanel({ title, description, onNavigate }: PhaseTwoPanelP
               className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#2563EB] text-left text-xs font-medium text-[#111827] dark:text-white cursor-pointer"
             >
               <Files className="w-4 h-4 text-[#2563EB] shrink-0" />
-              <span>My Documents &amp; Upload</span>
+              <span>Document Library &amp; Upload</span>
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('/app/assistant')}
+              onClick={() => onNavigate('/app/folders')}
               className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#2563EB] text-left text-xs font-medium text-[#111827] dark:text-white cursor-pointer"
             >
-              <MessageSquareText className="w-4 h-4 text-[#2563EB] shrink-0" />
-              <span>Chat with Documents</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('/app/analyzer')}
-              className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#2563EB] text-left text-xs font-medium text-[#111827] dark:text-white cursor-pointer"
-            >
-              <FileSearch className="w-4 h-4 text-[#2563EB] shrink-0" />
-              <span>AI Summarise</span>
+              <FolderHeart className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <span>Favorites &amp; Folders</span>
             </button>
             <button
               type="button"
@@ -64,6 +56,14 @@ export function PhaseTwoPanel({ title, description, onNavigate }: PhaseTwoPanelP
             >
               <Scissors className="w-4 h-4 text-[#2563EB] shrink-0" />
               <span>PDF Merge / Split / Compress</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/app/history')}
+              className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#2563EB] text-left text-xs font-medium text-[#111827] dark:text-white cursor-pointer"
+            >
+              <History className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <span>Activity History</span>
             </button>
           </div>
         </div>

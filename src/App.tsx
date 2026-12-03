@@ -5,7 +5,6 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
 import { WorkspaceShell } from './components/WorkspaceShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { FinanceProvider } from './context/FinanceContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AccountRestrictedPage } from './pages/AccountRestrictedPage';
 import { AuthPage } from './pages/AuthPage';
@@ -14,17 +13,8 @@ import { LandingPage } from './pages/LandingPage';
 import { MaintenancePage } from './pages/MaintenancePage';
 import { PricingPage } from './pages/PricingPage';
 
-const AccountingPage = lazy(() =>
-  import('./pages/AccountingPage').then((m) => ({ default: m.AccountingPage })),
-);
 const AdminDashboardPage = lazy(() =>
   import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
-);
-const AnalyzerPage = lazy(() =>
-  import('./pages/AnalyzerPage').then((m) => ({ default: m.AnalyzerPage })),
-);
-const AssistantPage = lazy(() =>
-  import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })),
 );
 const DocumentsPage = lazy(() =>
   import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })),
@@ -43,9 +33,6 @@ const PhaseTwoPage = lazy(() =>
 );
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
-);
-const TransactionsPage = lazy(() =>
-  import('./pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage })),
 );
 
 function AppRouter() {
@@ -159,16 +146,12 @@ function AppRouter() {
     switch (path) {
       case '/app':
         return <DashboardPage onNavigate={navigate} />;
-      case '/app/transactions':
-        return <TransactionsPage onNavigate={navigate} />;
-      case '/app/accounting':
-        return <AccountingPage onNavigate={navigate} />;
       case '/app/documents':
         return <DocumentsPage initialDocId={selectedDocId} onNavigate={navigate} />;
       case '/app/assistant':
-        return <AssistantPage initialDocId={selectedDocId} onNavigate={navigate} />;
+        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="Chat with Documents" />;
       case '/app/analyzer':
-        return <AnalyzerPage initialDocId={selectedDocId} onNavigate={navigate} />;
+        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="AI Summarise" />;
       case '/app/phase-2':
         return <PhaseTwoPage onNavigate={navigate} />;
       case '/app/creator':
@@ -241,11 +224,9 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
-          <FinanceProvider>
-            {!splashDone && <SplashScreen onComplete={handleSplashComplete} />}
-            <AppRouter />
-            <OfflineIndicator />
-          </FinanceProvider>
+          {!splashDone && <SplashScreen onComplete={handleSplashComplete} />}
+          <AppRouter />
+          <OfflineIndicator />
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

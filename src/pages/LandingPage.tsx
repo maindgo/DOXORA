@@ -147,9 +147,8 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                 Your documents, working smarter from upload to export.
               </h1>
               <p className="text-base sm:text-lg text-[#64748B] dark:text-slate-300 leading-relaxed max-w-xl">
-                DOXORA unifies file management, grounded Q&amp;A, structured data extraction,
-                document creation, translation, comparison, study quizzes, and real PDF tools in one
-                calm workspace.
+                DOXORA unifies document storage, folder and favorite organization, real browser PDF
+                tools, and upcoming AI document intelligence in one calm workspace.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -204,11 +203,11 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
               <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#64748B] dark:text-slate-400">
                 <span>PDF, DOCX, TXT &amp; Images</span>
                 <span aria-hidden="true">·</span>
-                <span>Grounded Citations</span>
+                <span>Folders &amp; Favorites</span>
                 <span aria-hidden="true">·</span>
-                <span>Server-Side Gemini API</span>
+                <span>Browser PDF Tools</span>
                 <span aria-hidden="true">·</span>
-                <span>Isolated User Storage</span>
+                <span>AI Tools Coming Soon</span>
               </div>
             </div>
 
@@ -254,16 +253,21 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
             <div className="md:col-span-2 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 items-center">
                 <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-sm font-medium text-[#2563EB] dark:text-[#60A5FA]">
-                    <FileSearch className="w-4 h-4" />
-                    <span>01. Grounded AI Assistant &amp; Analyzer</span>
+                  <div className="flex items-center justify-between gap-2 text-sm font-medium text-[#2563EB] dark:text-[#60A5FA]">
+                    <span className="inline-flex items-center gap-2">
+                      <FileSearch className="w-4 h-4" />
+                      <span>01. Chat with Documents &amp; AI Summarise</span>
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
+                      Coming Soon
+                    </span>
                   </div>
                   <h3 className="font-display text-xl font-bold text-[#111827] dark:text-white">
-                    Answers cited directly to page and section
+                    AI Q&amp;A and instant summaries
                   </h3>
                   <p className="text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
-                    Ask questions across one or two uploaded documents, extract dates, names, and
-                    amounts, and review AI summaries separated clearly from source facts.
+                    Upcoming AI Assistant and Summarise tools will answer questions with page
+                    citations and extract key dates, names, and action items.
                   </p>
                 </div>
                 <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 aspect-[4/3] bg-slate-50 dark:bg-slate-900">

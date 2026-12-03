@@ -1,26 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2,
   ClipboardPaste,
-  Clock,
-  Copy,
   Download,
   Eye,
   FileText,
   Pencil,
-  RefreshCw,
   Search,
   Star,
   Tag,
   Trash2,
   Upload,
   X,
-  XCircle,
 } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { PdfFirstPagePreview } from '../components/PdfFirstPagePreview';
 import { useAuth } from '../context/AuthContext';
-import { useFinance } from '../context/FinanceContext';
 import { triggerBlobDownload } from '../lib/apiClient';
 import {
   extractClipboardImageFiles,
@@ -35,11 +29,9 @@ import {
 } from '../lib/pdfPreviewCache';
 import {
   formatBytes,
-  formatCurrency,
   formatTimestamp,
   PLAN_CONFIGS,
   type DocumentRecord,
-  type FinancialDocumentCategory,
 } from '../types/doxora';
 
 interface DocumentsPageProps {
@@ -47,16 +39,7 @@ interface DocumentsPageProps {
   onNavigate: (path: string, docId?: string) => void;
 }
 
-type DocLibraryTab = 'all' | 'processed' | 'pending' | 'failed' | 'duplicate';
-
-function getNormalizedDocStatus(docItem: DocumentRecord): DocLibraryTab {
-  const s = docItem.processingStatus;
-  if (!s || s === 'completed') return 'processed';
-  if (s === 'pending_verification') return 'pending';
-  if (s === 'failed') return 'failed';
-  if (s === 'duplicate') return 'duplicate';
-  return 'processed';
-}
+type FileTypeFilter = 'all' | 'pdf' | 'docx' | 'image' | 'spreadsheet' | 'txt';
 
 export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) {
   const {
@@ -70,13 +53,9 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
     updateDocumentRecord,
     deleteDocumentRecord,
   } = useAuth();
-  const { transactions, auditLogs, processSmartFiles, retryDocumentProcessing } = useFinance();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [libraryTab, setLibraryTab] = useState<DocLibraryTab>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | FinancialDocumentCategory>('all');
-  const [autoAnalyzeFinance, setAutoAnalyzeFinance] = useState(true);
-
+  const [typeFilter, setTypeFilter] = useState<FileTypeFilter>('all');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name' | 'size'>('newest');
   const [filterFolder, setFilterFolder] = useState<string>('all');
@@ -104,6 +83,16 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
+    if (initialDocId) {
+      const found = documents.find((d) => d.id === initialDocId);
+      if (found) {
+        setPreviewDoc(found);
+        setShowExtractedText(found.fileExt !== 'pdf');
+      }
+    }
+  }, [documents, initialDocId]);
+
+  useEffect(() => {
     const pdfIds = documents.filter((d) => d.fileExt === 'pdf').map((d) => d.id);
     if (pdfIds.length === 0) return;
     let active = true;
@@ -127,28 +116,20 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
   const maxFileBytes =
     PLAN_CONFIGS[profile?.plan ?? 'free']?.maxFileSizeBytes ?? 15 * 1024 * 1024;
 
-  const tabCounts = useMemo(() => {
-    const counts = { all: documents.length, processed: 0, pending: 0, failed: 0, duplicate: 0 };
-    for (const d of documents) {
-      counts[getNormalizedDocStatus(d)] += 1;
-    }
-    return counts;
-  }, [documents]);
-
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = documents.filter((d) => {
-      if (libraryTab !== 'all' && getNormalizedDocStatus(d) !== libraryTab) return false;
-      if (categoryFilter !== 'all' && (d.documentCategory || 'general_document') !== categoryFilter) {
-        return false;
-      }
+      if (typeFilter === 'pdf' && d.fileExt !== 'pdf') return false;
+      if (typeFilter === 'docx' && d.fileExt !== 'docx') return false;
+      if (typeFilter === 'txt' && d.fileExt !== 'txt') return false;
+      if (typeFilter === 'image' && !['png', 'jpg', 'jpeg', 'webp'].includes(d.fileExt)) return false;
+      if (typeFilter === 'spreadsheet' && !['csv', 'xlsx', 'xls'].includes(d.fileExt)) return false;
       if (filterFavOnly && !d.isFavorite) return false;
       if (filterFolder !== 'all' && d.folderId !== filterFolder) return false;
       if (q) {
         const hit =
           d.name.toLowerCase().includes(q) ||
           d.previewSnippet.toLowerCase().includes(q) ||
-          (d.documentCategory || '').toLowerCase().includes(q) ||
           d.tags.some((t) => t.toLowerCase().includes(q));
         if (!hit) return false;
       }
@@ -167,17 +148,7 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
       return sortBy === 'oldest' ? ta - tb : tb - ta;
     });
     return list;
-  }, [documents, libraryTab, categoryFilter, search, sortBy, filterFolder, filterFavOnly]);
-
-  const previewLinkedTransactions = useMemo(() => {
-    if (!previewDoc) return [];
-    return transactions.filter((t) => t.documentId === previewDoc.id);
-  }, [previewDoc, transactions]);
-
-  const previewHistory = useMemo(() => {
-    if (!previewDoc) return [];
-    return auditLogs.filter((l) => l.documentId === previewDoc.id);
-  }, [auditLogs, previewDoc]);
+  }, [documents, typeFilter, search, sortBy, filterFolder, filterFavOnly]);
 
   const handleFileUpload = useCallback(
     async (files: FileList | File[] | null) => {
@@ -191,49 +162,35 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
       setUploadProgress(null);
 
       try {
-        if (autoAnalyzeFinance) {
-          setUploadStage(
-            `Processing ${fileList.length} file${fileList.length === 1 ? '' : 's'} with DOXORA AI Intelligence...`,
-          );
-          await processSmartFiles(fileList);
-          setStatusMsg(
-            `Processed ${fileList.length} document${fileList.length === 1 ? '' : 's'} through AI Intelligence & duplicate validation.`,
-          );
-        } else {
-          setUploadStage(
-            fileList.length > 1
-              ? `Uploading ${fileList.length} files in parallel...`
-              : 'Extracting content & uploading...',
-          );
-          const results = await Promise.all(
-            fileList.map((file, idx) =>
-              uploadDocumentFast({
-                file,
-                firebaseUser,
-                isGuest,
-                profile,
-                folderId: filterFolder !== 'all' ? filterFolder : '',
-                addDocumentRecord,
-                logActivity,
-                onStageChange: idx === 0 && fileList.length === 1 ? setUploadStage : undefined,
-                onProgress: idx === 0 && fileList.length === 1 ? setUploadProgress : undefined,
-                onThumbnailReady: handleThumbnailReady,
-              }),
-            ),
-          );
+        setUploadStage(
+          fileList.length > 1
+            ? `Uploading ${fileList.length} files in parallel...`
+            : 'Extracting content & uploading...',
+        );
+        const results = await Promise.all(
+          fileList.map((file, idx) =>
+            uploadDocumentFast({
+              file,
+              firebaseUser,
+              isGuest,
+              profile,
+              folderId: filterFolder !== 'all' ? filterFolder : '',
+              addDocumentRecord,
+              logActivity,
+              onStageChange: idx === 0 && fileList.length === 1 ? setUploadStage : undefined,
+              onProgress: idx === 0 && fileList.length === 1 ? setUploadProgress : undefined,
+              onThumbnailReady: handleThumbnailReady,
+            }),
+          ),
+        );
 
-          if (results.length === 1) {
-            const only = results[0];
-            const sec = (only.elapsedMs / 1000).toFixed(2);
-            setStatusMsg(
-              isGuest
-                ? `"${only.record.name}" ready in ${sec}s for Chat with Documents and AI Summarise.`
-                : `"${only.record.name}" extracted and indexed in ${sec}s.`,
-            );
-          } else {
-            const maxSec = (Math.max(...results.map((r) => r.elapsedMs)) / 1000).toFixed(2);
-            setStatusMsg(`${results.length} documents uploaded and indexed in ${maxSec}s.`);
-          }
+        if (results.length === 1) {
+          const only = results[0];
+          const sec = (only.elapsedMs / 1000).toFixed(2);
+          setStatusMsg(`"${only.record.name}" uploaded and indexed in ${sec}s.`);
+        } else {
+          const maxSec = (Math.max(...results.map((r) => r.elapsedMs)) / 1000).toFixed(2);
+          setStatusMsg(`${results.length} documents uploaded and indexed in ${maxSec}s.`);
         }
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Upload failed.');
@@ -246,13 +203,11 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
     },
     [
       addDocumentRecord,
-      autoAnalyzeFinance,
       filterFolder,
       firebaseUser,
       handleThumbnailReady,
       isGuest,
       logActivity,
-      processSmartFiles,
       profile,
     ],
   );
@@ -344,7 +299,7 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
 
   return (
     <div className="space-y-6">
-      {/* Header + Upload (supports drag & drop and multi-file) */}
+      {/* Header + Upload */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -357,20 +312,12 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
       >
         <div className="space-y-1.5">
           <h1 className="font-display text-xl font-bold text-[#111827] dark:text-white">
-            Document Management Center
+            Document Library
           </h1>
           <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400">
             Drop, upload, or paste (Ctrl+V) screenshots, PDF, DOCX, TXT, CSV, XLSX, XLS, PNG, JPG, or WEBP files (max{' '}
             {formatBytes(maxFileBytes)}).
           </p>
-          <label className="inline-flex items-center gap-2 text-xs text-[#64748B] dark:text-slate-300 cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={autoAnalyzeFinance}
-              onChange={(e) => setAutoAnalyzeFinance(e.target.checked)}
-            />
-            <span>Automatically extract transactions, detect duplicates &amp; update ledgers with DOXORA AI</span>
-          </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -398,28 +345,29 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
             className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <Upload className="w-4 h-4" />
-            <span>{uploading ? 'Processing...' : 'Upload Document'}</span>
+            <span>{uploading ? 'Uploading...' : 'Upload Document'}</span>
           </button>
         </div>
       </div>
 
-      {/* Status Filter Tabs */}
+      {/* File Format Filter Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
         {(
           [
-            { id: 'all', label: `All Documents (${tabCounts.all})` },
-            { id: 'processed', label: `Processed (${tabCounts.processed})` },
-            { id: 'pending', label: `Pending Verification (${tabCounts.pending})` },
-            { id: 'failed', label: `Failed Processing (${tabCounts.failed})` },
-            { id: 'duplicate', label: `Duplicate Documents (${tabCounts.duplicate})` },
+            { id: 'all', label: `All Files (${documents.length})` },
+            { id: 'pdf', label: 'PDF' },
+            { id: 'docx', label: 'DOCX' },
+            { id: 'image', label: 'Images & Screenshots' },
+            { id: 'spreadsheet', label: 'Excel / CSV' },
+            { id: 'txt', label: 'TXT' },
           ] as const
         ).map((tab) => (
           <button
             key={tab.id}
             type="button"
-            onClick={() => setLibraryTab(tab.id)}
+            onClick={() => setTypeFilter(tab.id)}
             className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
-              libraryTab === tab.id
+              typeFilter === tab.id
                 ? 'bg-[#2563EB] text-white'
                 : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
@@ -472,30 +420,12 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by file name, category, content, or tag..."
+            placeholder="Filter by file name, content, or tag..."
             className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-[#111827] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value as typeof categoryFilter)}
-            aria-label="Filter by document category"
-            className="px-3 py-2.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-[#111827] dark:text-white"
-          >
-            <option value="all">All Categories</option>
-            <option value="sales_invoice">Sales Invoice</option>
-            <option value="purchase_invoice">Purchase Invoice</option>
-            <option value="bank_statement">Bank Statement</option>
-            <option value="upi_screenshot">UPI Screenshot</option>
-            <option value="bill_receipt">Bill / Receipt</option>
-            <option value="salary_slip">Salary Slip</option>
-            <option value="credit_note">Credit Note</option>
-            <option value="spreadsheet">Spreadsheet</option>
-            <option value="general_document">General Document</option>
-          </select>
-
           <select
             value={filterFolder}
             onChange={(e) => setFilterFolder(e.target.value)}
@@ -546,7 +476,7 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
             No documents found
           </p>
           <p className="text-xs text-[#64748B] dark:text-slate-400 max-w-md mx-auto">
-            Upload a document above or clear your active search, category, and status filters.
+            Upload a document above or clear your active search and filters.
           </p>
         </div>
       ) : (
@@ -554,7 +484,6 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
           {filteredDocs.map((docItem) => {
             const folderName = folders.find((f) => f.id === docItem.folderId)?.name;
             const cachedThumb = docItem.fileExt === 'pdf' ? pdfThumbnails[docItem.id] : undefined;
-            const normStatus = getNormalizedDocStatus(docItem);
 
             return (
               <div
@@ -610,34 +539,9 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                     <span aria-hidden="true">·</span>
                     <span>{formatBytes(docItem.sizeBytes)}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1">
-                      {normStatus === 'processed' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      ) : normStatus === 'pending' ? (
-                        <Clock className="w-3.5 h-3.5 text-amber-600" />
-                      ) : normStatus === 'duplicate' ? (
-                        <Copy className="w-3.5 h-3.5 text-orange-600" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5 text-red-600" />
-                      )}
-                      <span className="capitalize">
-                        {normStatus === 'pending'
-                          ? 'Pending Verification'
-                          : normStatus === 'duplicate'
-                            ? 'Duplicate'
-                            : normStatus === 'failed'
-                              ? 'Failed'
-                              : 'Processed'}
-                      </span>
+                    <span>
+                      {docItem.pageCount} {docItem.pageCount === 1 ? 'page' : 'pages'}
                     </span>
-                    {docItem.documentCategory && docItem.documentCategory !== 'general_document' && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="capitalize">
-                          {docItem.documentCategory.replace(/_/g, ' ')}
-                        </span>
-                      </>
-                    )}
                     {folderName && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -653,35 +557,9 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                     <span aria-hidden="true">·</span>
                     <span>{formatTimestamp(docItem.updatedAt)}</span>
                   </div>
-
-                  {docItem.processingError && (normStatus === 'failed' || normStatus === 'duplicate') && (
-                    <p className="text-xs text-red-600 dark:text-red-400 pl-7 truncate">
-                      {docItem.processingError}
-                    </p>
-                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 pl-7 lg:pl-0 shrink-0">
-                  {normStatus === 'failed' && (
-                    <button
-                      type="button"
-                      onClick={() => void retryDocumentProcessing(docItem)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Retry</span>
-                    </button>
-                  )}
-                  {normStatus === 'pending' && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('/app/transactions')}
-                      className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 cursor-pointer whitespace-nowrap"
-                    >
-                      Verify Data
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     onClick={() => handleOpenPreview(docItem)}
@@ -692,17 +570,17 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                   </button>
                   <button
                     type="button"
-                    onClick={() => onNavigate('/app/assistant', docItem.id)}
-                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB]/20 cursor-pointer whitespace-nowrap"
+                    onClick={() => onNavigate('/app/assistant')}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                   >
-                    Chat
+                    Chat · Soon
                   </button>
                   <button
                     type="button"
-                    onClick={() => onNavigate('/app/analyzer', docItem.id)}
-                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                    onClick={() => onNavigate('/app/analyzer')}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                   >
-                    Summarise
+                    AI Summarise · Soon
                   </button>
 
                   <select
@@ -788,12 +666,6 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                 <p className="text-xs text-[#64748B] dark:text-slate-400 tabular-nums">
                   {previewDoc.fileExt.toUpperCase()} · {formatBytes(previewDoc.sizeBytes)} ·{' '}
                   {previewDoc.pageCount} pages
-                  {previewDoc.documentCategory
-                    ? ` · ${previewDoc.documentCategory.replace(/_/g, ' ')}`
-                    : ''}
-                  {typeof previewDoc.confidenceScore === 'number'
-                    ? ` · ${previewDoc.confidenceScore}% AI confidence`
-                    : ''}
                 </p>
               </div>
               <button
@@ -820,48 +692,6 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                     className="max-h-80 rounded-xl border border-slate-200 dark:border-slate-800 mx-auto"
                   />
                 )}
-
-              {previewLinkedTransactions.length > 0 && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
-                  <p className="text-xs font-semibold text-[#111827] dark:text-white">
-                    Linked Financial Records ({previewLinkedTransactions.length})
-                  </p>
-                  <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {previewLinkedTransactions.map((tx) => (
-                      <div
-                        key={tx.id}
-                        className="py-2 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <span className="truncate">
-                          {tx.vendorName || tx.customerName || tx.category} · {tx.transactionDate}
-                        </span>
-                        <span className="font-mono font-semibold tabular-nums shrink-0">
-                          {formatCurrency(tx.totalAmount, tx.currency)} ({tx.verificationStatus})
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {previewHistory.length > 0 && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
-                  <p className="text-xs font-semibold text-[#111827] dark:text-white">
-                    Processing History
-                  </p>
-                  <div className="space-y-1.5">
-                    {previewHistory.map((h) => (
-                      <div key={h.id} className="text-xs text-[#64748B] dark:text-slate-300">
-                        <span className="font-mono text-[11px]">
-                          {formatTimestamp(h.createdAt)}
-                        </span>{' '}
-                        · <span className="font-semibold">{h.action.replace(/_/g, ' ')}</span> —{' '}
-                        {h.summary}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               <div className="space-y-2">
                 {previewDoc.fileExt === 'pdf' ? (
@@ -891,40 +721,28 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                 <button
                   type="button"
                   onClick={() => {
-                    const id = previewDoc.id;
                     setPreviewDoc(null);
-                    onNavigate('/app/assistant', id);
+                    onNavigate('/app/assistant');
                   }}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
-                  Chat with Document
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const id = previewDoc.id;
-                    setPreviewDoc(null);
-                    onNavigate('/app/analyzer', id);
-                  }}
-                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  AI Summarise
+                  Chat with Document · Coming Soon
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setPreviewDoc(null);
-                    onNavigate('/app/transactions');
+                    onNavigate('/app/analyzer');
                   }}
-                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
-                  Transactions
+                  AI Summarise · Coming Soon
                 </button>
               </div>
               <button
                 type="button"
                 onClick={() => handleDownloadDocument(previewDoc)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download</span>
@@ -993,7 +811,7 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
               type="text"
               value={tagInput}
               onChange={(e) => setTagInput(e.target.value)}
-              placeholder="finance, q4, contract"
+              placeholder="work, semester, contract"
               className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#111827] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             />
             <div className="flex justify-end gap-2">

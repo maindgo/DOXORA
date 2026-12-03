@@ -189,8 +189,8 @@ export function AuthPage({ mode, onNavigate }: AuthPageProps) {
                 <span>Continue as Guest</span>
               </button>
               <p className="text-[11px] text-center text-[#64748B] dark:text-slate-400">
-                Guest Mode lets you upload, chat, summarise, and use PDF tools right away in this
-                browser session.
+                Guest Mode lets you upload, preview, organize into folders, and use PDF tools right
+                away in this browser session.
               </p>
             </>
           )}
