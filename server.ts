@@ -22,7 +22,7 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '20mb' }));
 
 app.get('/api/health', async (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -44,8 +44,13 @@ app.get('/api/platform-status', async (_req: Request, res: Response) => {
 
 const handleGuestIssue = async (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  const platform = await fetchPlatformConfigFromFirestore(true);
-  if (platform.maintenanceMode) {
+  // Never block Guest token issuance on an external Firestore round-trip;
+  // use cached config or a 400ms fast race so cold starts respond immediately.
+  const platform = await Promise.race([
+    fetchPlatformConfigFromFirestore(false),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 400)),
+  ]);
+  if (platform?.maintenanceMode) {
     res.status(503).json({
       error: 'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
       code: 'MAINTENANCE_MODE',

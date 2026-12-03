@@ -283,6 +283,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [guestSession, setGuestSession] = useState<GuestSessionState | null>(initialGuest);
   const guestTokenRef = useRef<string | null>(initialGuest?.guestToken ?? null);
+  const inFlightGuestRefreshRef = useRef<Promise<string | null> | null>(null);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
@@ -314,13 +315,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     | { kind: 'maintenance'; error: string }
     | { kind: 'unavailable' }
   > => {
-    const fetchWithTimeout = async (method: 'POST' | 'GET'): Promise<Response> => {
+    const fetchWithTimeout = async (method: 'GET' | 'POST'): Promise<Response> => {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 3500);
+      const timer = window.setTimeout(() => controller.abort(), 12000);
       try {
         return await fetch('/api/auth/guest', {
           method,
           cache: 'no-store',
+          credentials: 'same-origin',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         });
@@ -329,9 +331,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    for (const method of ['POST', 'GET'] as const) {
+    for (const method of ['GET', 'POST'] as const) {
       try {
         const res = await fetchWithTimeout(method);
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.includes('application/json') && res.status !== 503) {
+          continue;
+        }
         const data = (await res.json().catch(() => ({}))) as {
           guestToken?: string;
           guestId?: string;
@@ -364,19 +370,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshGuestSessionToken = useCallback(async (): Promise<string | null> => {
-    const result = await requestGuestSessionFromServer();
-    if (result.kind !== 'ok') return null;
-    guestTokenRef.current = result.guestToken;
-    setGuestSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            guestToken: result.guestToken,
-            expiresAt: result.expiresAt,
-          }
-        : prev,
-    );
-    return result.guestToken;
+    if (inFlightGuestRefreshRef.current) {
+      return inFlightGuestRefreshRef.current;
+    }
+    const promise = (async () => {
+      const result = await requestGuestSessionFromServer();
+      if (result.kind !== 'ok') return null;
+      guestTokenRef.current = result.guestToken;
+      setGuestSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              guestToken: result.guestToken,
+              expiresAt: result.expiresAt,
+            }
+          : buildDefaultGuestSession(result.guestId, result.guestToken, result.expiresAt),
+      );
+      return result.guestToken;
+    })();
+    inFlightGuestRefreshRef.current = promise;
+    try {
+      return await promise;
+    } finally {
+      inFlightGuestRefreshRef.current = null;
+    }
   }, [requestGuestSessionFromServer]);
 
   useEffect(() => {
@@ -388,17 +405,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshGuestSessionToken]);
 
-  // Proactively refresh expired or local-fallback guest tokens on startup
+  // Proactively refresh expired or local-fallback guest tokens whenever active
   useEffect(() => {
     if (
-      initialGuest &&
-      (initialGuest.guestToken.startsWith('local_guest_') ||
-        initialGuest.expiresAt <= Date.now() + 60_000) &&
+      guestSession &&
+      (guestSession.guestToken.startsWith('local_guest_') ||
+        guestSession.expiresAt <= Date.now() + 60_000) &&
       !platformConfig.maintenanceMode
     ) {
       void refreshGuestSessionToken();
     }
-  }, [initialGuest, platformConfig.maintenanceMode, refreshGuestSessionToken]);
+  }, [guestSession, platformConfig.maintenanceMode, refreshGuestSessionToken]);
 
   // Initial health & platform status check
   useEffect(() => {

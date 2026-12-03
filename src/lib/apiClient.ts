@@ -22,10 +22,16 @@ function getVerifiedFirebaseUser() {
 export async function getAuthHeaders(): Promise<Record<string, string>> {
   const user = getVerifiedFirebaseUser();
   if (user) {
-    const token = await user.getIdToken();
-    return {
-      Authorization: `Bearer ${token}`,
-    };
+    try {
+      const token = await user.getIdToken();
+      if (token) {
+        return {
+          Authorization: `Bearer ${token}`,
+        };
+      }
+    } catch {
+      // Fall through to guest token refresh if anonymous/stale ID token fails
+    }
   }
   const guestToken = guestTokenGetter?.();
   if (guestToken && !guestToken.startsWith('local_guest_')) {
@@ -34,7 +40,11 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
     };
   }
   if (guestTokenRefresher) {
-    const refreshed = await guestTokenRefresher();
+    let refreshed = await guestTokenRefresher();
+    if (!refreshed) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      refreshed = await guestTokenRefresher();
+    }
     if (refreshed) {
       return {
         Authorization: `Bearer ${refreshed}`,
@@ -42,7 +52,9 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
     }
   }
   if (guestToken?.startsWith('local_guest_')) {
-    throw new Error('Unable to reach server for AI processing. Check your connection and try again.');
+    throw new Error(
+      'Unable to reach server to activate guest AI session. Please refresh the page or check your internet connection.',
+    );
   }
   throw new Error('Please sign in or enter Guest Mode to access workspace tools.');
 }
@@ -52,14 +64,25 @@ async function fetchWithGuestRefresh(
   buildInit: (headers: Record<string, string>) => RequestInit,
 ): Promise<Response> {
   const headers = await getAuthHeaders();
-  let res = await fetch(input, buildInit(headers));
+  let res: Response;
+  try {
+    res = await fetch(input, buildInit(headers));
+  } catch {
+    throw new Error('Network error while connecting to DOXORA AI server. Please check your connection and retry.');
+  }
 
   if (res.status === 401 && !getVerifiedFirebaseUser() && guestTokenRefresher) {
     const body = (await res.clone().json().catch(() => ({}))) as { code?: string };
     if (body.code === 'GUEST_TOKEN_EXPIRED' || guestTokenGetter?.()) {
       const nextToken = await guestTokenRefresher();
       if (nextToken) {
-        res = await fetch(input, buildInit({ Authorization: `Bearer ${nextToken}` }));
+        try {
+          res = await fetch(input, buildInit({ Authorization: `Bearer ${nextToken}` }));
+        } catch {
+          throw new Error(
+            'Network error while connecting to DOXORA AI server. Please check your connection and retry.',
+          );
+        }
       }
     }
   }

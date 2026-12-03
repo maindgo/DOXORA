@@ -89,6 +89,8 @@ function isRetryableOrFallbackFailure(rawMessage: string): boolean {
     lower.includes('internal') ||
     lower.includes('504') ||
     lower.includes('deadline_exceeded') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
     lower.includes('not_found') ||
     lower.includes('fetch failed') ||
     lower.includes('econnreset') ||
@@ -96,8 +98,18 @@ function isRetryableOrFallbackFailure(rawMessage: string): boolean {
   );
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function generateContentWithRetry(
@@ -107,35 +119,38 @@ export async function generateContentWithRetry(
   const primaryModel = params.model || GEMINI_MODEL;
 
   let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      return await ai.models.generateContent({
+  try {
+    return await withTimeout(
+      ai.models.generateContent({
         ...params,
         model: primaryModel,
-      });
-    } catch (err) {
-      lastError = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!isRetryableOrFallbackFailure(msg)) {
-        throw err;
-      }
-      if (attempt === 0) {
-        await sleep(350);
-      }
+      }),
+      18000,
+      primaryModel,
+    );
+  } catch (err) {
+    lastError = err;
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!isRetryableOrFallbackFailure(msg)) {
+      throw err;
     }
   }
 
-  // Fallback to free-tier flash-lite model when primary model experiences capacity spikes (503/429)
+  // Fallback immediately to fast flash-lite model when primary model is slow or congested
   if (primaryModel !== GEMINI_FALLBACK_MODEL) {
     const fallbackConfig = params.config ? { ...params.config } : undefined;
     if (fallbackConfig?.thinkingConfig) {
       fallbackConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
     }
-    return await ai.models.generateContent({
-      ...params,
-      model: GEMINI_FALLBACK_MODEL,
-      config: fallbackConfig,
-    });
+    return await withTimeout(
+      ai.models.generateContent({
+        ...params,
+        model: GEMINI_FALLBACK_MODEL,
+        config: fallbackConfig,
+      }),
+      25000,
+      GEMINI_FALLBACK_MODEL,
+    );
   }
 
   throw lastError;
