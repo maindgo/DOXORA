@@ -27,7 +27,7 @@ app.use(express.json({ limit: '15mb' }));
 app.get('/api/health', async (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   const fb = getFirebaseConfig();
-  const platform = await fetchPlatformConfigFromFirestore();
+  const platform = await fetchPlatformConfigFromFirestore(true);
   res.json({
     ok: true,
     geminiConfigured: isGeminiConfigured(),
@@ -38,13 +38,13 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 
 app.get('/api/platform-status', async (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  const platform = await fetchPlatformConfigFromFirestore();
+  const platform = await fetchPlatformConfigFromFirestore(true);
   res.json(platform);
 });
 
 const handleGuestIssue = async (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  const platform = await fetchPlatformConfigFromFirestore();
+  const platform = await fetchPlatformConfigFromFirestore(true);
   if (platform.maintenanceMode) {
     res.status(503).json({
       error: 'DOXORA is currently undergoing scheduled maintenance. Please try again later.',

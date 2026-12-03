@@ -201,7 +201,13 @@ export function AnalyzerPage({
             onError={(msg) => setError(msg)}
             onExtracted={(docId, meta) => {
               setSelectedId(docId);
-              void runAnalysisForDoc({ id: docId, name: meta.name, extractedText: meta.extractedText });
+              void runAnalysisForDoc({
+                id: docId,
+                name: meta.name,
+                extractedText: meta.extractedText,
+                downloadUrl: meta.downloadUrl,
+                fileExt: meta.fileExt,
+              });
             }}
           />
           <button
@@ -251,7 +257,13 @@ export function AnalyzerPage({
             onError={(msg) => setError(msg)}
             onExtracted={(docId, meta) => {
               setSelectedId(docId);
-              void runAnalysisForDoc({ id: docId, name: meta.name, extractedText: meta.extractedText });
+              void runAnalysisForDoc({
+                id: docId,
+                name: meta.name,
+                extractedText: meta.extractedText,
+                downloadUrl: meta.downloadUrl,
+                fileExt: meta.fileExt,
+              });
             }}
           />
           <button

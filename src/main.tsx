@@ -47,6 +47,28 @@ if (rootEl) {
 if (import.meta.env.DEV) {
   void cleanupStaleServiceWorkers();
 } else {
+  if (typeof caches !== 'undefined') {
+    void caches.delete('doxora-html-pages').catch(() => undefined);
+  }
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      try {
+        const guardKey = 'doxora_sw_reload_at';
+        const last = Number(window.sessionStorage.getItem(guardKey) || '0');
+        if (Date.now() - last > 15000) {
+          window.sessionStorage.setItem(guardKey, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        // ignore reload error in restricted storage
+      }
+    });
+  }
   void import('virtual:pwa-register')
     .then(({ registerSW }) => {
       registerSW({

@@ -36,7 +36,7 @@ interface FirebaseAppletConfig {
 }
 
 let cachedConfig: FirebaseAppletConfig | null = null;
-const EPHEMERAL_GUEST_SECRET = crypto.randomBytes(32).toString('hex');
+let derivedGuestSecret: string | null = null;
 const guestRateMap = new Map<string, { count: number; resetAt: number }>();
 const activeGuestSessions = new Map<string, { createdAt: number; lastSeenAt: number; expiresAt: number }>();
 let totalGuestSessionsIssued = 0;
@@ -69,7 +69,20 @@ const DEFAULT_SERVER_CONFIG: ServerPlatformConfig = {
 };
 
 function getGuestSigningSecret(): string {
-  return process.env.GUEST_SESSION_SECRET?.trim() || EPHEMERAL_GUEST_SECRET;
+  const envSecret = process.env.GUEST_SESSION_SECRET?.trim();
+  if (envSecret) return envSecret;
+  if (!derivedGuestSecret) {
+    const cfg = getFirebaseConfig();
+    const seed = [
+      process.env.GEMINI_API_KEY || '',
+      process.env.GOOGLE_API_KEY || '',
+      cfg?.projectId || '',
+      cfg?.firestoreDatabaseId || '',
+      'doxora-guest-session-hmac-v1',
+    ].join('|');
+    derivedGuestSecret = crypto.createHash('sha256').update(seed).digest('hex');
+  }
+  return derivedGuestSecret;
 }
 
 export function issueGuestToken(): { guestToken: string; guestId: string; expiresAt: number } {
@@ -225,19 +238,28 @@ export function invalidatePlatformConfigCache(): void {
   cachedPlatformConfig = null;
 }
 
-export async function fetchPlatformConfigFromFirestore(): Promise<ServerPlatformConfig> {
+export async function fetchPlatformConfigFromFirestore(
+  forceFresh = false,
+): Promise<ServerPlatformConfig> {
   const now = Date.now();
-  if (cachedPlatformConfig && now - cachedPlatformConfig.fetchedAt < PLATFORM_CONFIG_TTL_MS) {
+  if (
+    !forceFresh &&
+    cachedPlatformConfig &&
+    now - cachedPlatformConfig.fetchedAt < PLATFORM_CONFIG_TTL_MS
+  ) {
     return cachedPlatformConfig.value;
   }
 
   const baseUrl = getFirestoreRestBaseUrl();
   if (!baseUrl) return DEFAULT_SERVER_CONFIG;
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2500);
   try {
     const res = await fetch(`${baseUrl}/system/platformConfig`, {
       method: 'GET',
       headers: { Accept: 'application/json' },
+      signal: controller.signal,
     });
     if (!res.ok) {
       return DEFAULT_SERVER_CONFIG;
@@ -273,6 +295,8 @@ export async function fetchPlatformConfigFromFirestore(): Promise<ServerPlatform
     return value;
   } catch {
     return DEFAULT_SERVER_CONFIG;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

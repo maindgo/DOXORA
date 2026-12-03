@@ -9,7 +9,10 @@ interface QuickUploadButtonProps {
   folderId?: string;
   className?: string;
   disabled?: boolean;
-  onExtracted?: (docId: string, meta: { name: string; extractedText: string }) => void;
+  onExtracted?: (
+    docId: string,
+    meta: { name: string; extractedText: string; downloadUrl?: string; fileExt?: string },
+  ) => void;
   onUploaded?: (docId: string, meta: { name: string; extractedText: string; elapsedMs: number }) => void;
   onError?: (message: string) => void;
 }
@@ -46,6 +49,8 @@ export function QuickUploadButton({
               onExtracted(rec.id, {
                 name: rec.name,
                 extractedText: rec.extractedText,
+                downloadUrl: rec.downloadUrl,
+                fileExt: rec.fileExt,
               })
           : undefined,
       });

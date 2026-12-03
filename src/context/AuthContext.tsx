@@ -247,6 +247,37 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function buildDefaultGuestSession(
+  guestId: string,
+  guestToken: string,
+  expiresAt: number,
+): GuestSessionState {
+  const now = new Date();
+  return {
+    guestId,
+    guestToken,
+    expiresAt,
+    profile: {
+      uid: guestId,
+      email: 'Guest Session (Local)',
+      displayName: 'Guest User',
+      plan: 'free',
+      storageUsedBytes: 0,
+      storageLimitBytes: PLAN_CONFIGS.free.storageLimitBytes,
+      aiRequestsUsed: 0,
+      aiRequestsLimit: 40,
+      themePreference: 'light',
+      accountStatus: 'active',
+      createdAt: now,
+      updatedAt: now,
+    },
+    documents: [],
+    folders: [],
+    activities: [],
+    drafts: [],
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const initialGuest = useMemo(() => loadPersistedGuestSession(), []);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -283,24 +314,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     | { kind: 'maintenance'; error: string }
     | { kind: 'unavailable' }
   > => {
-    const attempts: Array<() => Promise<Response>> = [
-      () =>
-        fetch('/api/auth/guest', {
-          method: 'POST',
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-        }),
-      () =>
-        fetch('/api/auth/guest', {
-          method: 'GET',
-          cache: 'no-store',
-          headers: { Accept: 'application/json' },
-        }),
-    ];
-
-    for (const runAttempt of attempts) {
+    const fetchWithTimeout = async (method: 'POST' | 'GET'): Promise<Response> => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 3500);
       try {
-        const res = await runAttempt();
+        return await fetch('/api/auth/guest', {
+          method,
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+
+    for (const method of ['POST', 'GET'] as const) {
+      try {
+        const res = await fetchWithTimeout(method);
         const data = (await res.json().catch(() => ({}))) as {
           guestToken?: string;
           guestId?: string;
@@ -357,11 +388,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshGuestSessionToken]);
 
-  // Proactively refresh expired persisted guest tokens on startup
+  // Proactively refresh expired or local-fallback guest tokens on startup
   useEffect(() => {
     if (
       initialGuest &&
-      initialGuest.expiresAt <= Date.now() + 60_000 &&
+      (initialGuest.guestToken.startsWith('local_guest_') ||
+        initialGuest.expiresAt <= Date.now() + 60_000) &&
       !platformConfig.maintenanceMode
     ) {
       void refreshGuestSessionToken();
@@ -373,10 +405,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void (async () => {
       try {
         const [healthRes, platformRes, fbTest] = await Promise.all([
-          fetch('/api/health')
+          fetch('/api/health', { cache: 'no-store' })
             .then((r) => r.json())
             .catch(() => ({ geminiConfigured: false, firebaseConfigured: isFirebaseConfigured })),
-          fetch('/api/platform-status')
+          fetch('/api/platform-status', { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
           testFirestoreConnection(),
@@ -473,42 +505,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (user.isAnonymous) {
           setAdminVerified(false);
           if (!guestTokenRef.current) {
-            try {
-              const res = await fetch('/api/auth/guest', { method: 'POST' });
-              if (res.ok) {
-                const data = (await res.json()) as {
-                  guestToken: string;
-                  guestId: string;
-                  expiresAt: number;
-                };
-                guestTokenRef.current = data.guestToken;
-                const now = new Date();
-                setGuestSession({
-                  guestId: data.guestId,
-                  guestToken: data.guestToken,
-                  expiresAt: data.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
-                  profile: {
-                    uid: data.guestId,
-                    email: 'Guest Session (Local)',
-                    displayName: 'Guest User',
-                    plan: 'free',
-                    storageUsedBytes: 0,
-                    storageLimitBytes: PLAN_CONFIGS.free.storageLimitBytes,
-                    aiRequestsUsed: 0,
-                    aiRequestsLimit: 40,
-                    themePreference: 'light',
-                    accountStatus: 'active',
-                    createdAt: now,
-                    updatedAt: now,
-                  },
-                  documents: [],
-                  folders: [],
-                  activities: [],
-                  drafts: [],
-                });
-              }
-            } catch {
-              // ignore network fallback error
+            const result = await requestGuestSessionFromServer();
+            if (!active) return;
+            if (result.kind !== 'maintenance') {
+              const expiresAt =
+                result.kind === 'ok' ? result.expiresAt : Date.now() + 24 * 60 * 60 * 1000;
+              const guestId =
+                result.kind === 'ok' ? result.guestId : createSafeId('guest_local');
+              const guestToken =
+                result.kind === 'ok' ? result.guestToken : `local_guest_${guestId}`;
+              guestTokenRef.current = guestToken;
+              const nextSession = buildDefaultGuestSession(guestId, guestToken, expiresAt);
+              savePersistedGuestSession(nextSession);
+              setGuestSession(nextSession);
             }
           }
           setAuthReady(true);
@@ -902,58 +911,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const enterGuestMode = async () => {
-    try {
-      const result = await requestGuestSessionFromServer();
-      if (result.kind === 'maintenance') {
-        throw new Error(result.error);
-      }
-
-      const expiresAt =
-        result.kind === 'ok' ? result.expiresAt : Date.now() + 24 * 60 * 60 * 1000;
-      const guestId =
-        result.kind === 'ok' ? result.guestId : createSafeId('guest_local');
-      const guestToken =
-        result.kind === 'ok' ? result.guestToken : `local_guest_${guestId}`;
-
-      // Set guestTokenRef before signing out Firebase user so onAuthStateChanged does not wipe guest state
-      guestTokenRef.current = guestToken;
-      if (auth?.currentUser) {
-        try {
-          await signOut(auth);
-        } catch {
-          // ignore sign-out error
-        }
-      }
-
-      const now = new Date();
-      const nextSession: GuestSessionState = {
-        guestId,
-        guestToken,
-        expiresAt,
-        profile: {
-          uid: guestId,
-          email: 'Guest Session (Local)',
-          displayName: 'Guest User',
-          plan: 'free',
-          storageUsedBytes: 0,
-          storageLimitBytes: PLAN_CONFIGS.free.storageLimitBytes,
-          aiRequestsUsed: 0,
-          aiRequestsLimit: 40,
-          themePreference: 'light',
-          accountStatus: 'active',
-          createdAt: now,
-          updatedAt: now,
-        },
-        documents: [],
-        folders: [],
-        activities: [],
-        drafts: [],
-      };
-      savePersistedGuestSession(nextSession);
-      setGuestSession(nextSession);
-    } catch (err) {
-      throw new Error(formatFriendlyAuthError(err));
+    const result = await requestGuestSessionFromServer();
+    if (result.kind === 'maintenance') {
+      throw new Error(result.error);
     }
+
+    const expiresAt =
+      result.kind === 'ok' ? result.expiresAt : Date.now() + 24 * 60 * 60 * 1000;
+    const guestId =
+      result.kind === 'ok' ? result.guestId : createSafeId('guest_local');
+    const guestToken =
+      result.kind === 'ok' ? result.guestToken : `local_guest_${guestId}`;
+
+    // Set guestTokenRef & clear local firebaseUser before signing out so Guest Mode activates immediately
+    guestTokenRef.current = guestToken;
+    setFirebaseUser(null);
+    setAdminVerified(false);
+
+    if (auth?.currentUser) {
+      try {
+        await Promise.race([
+          signOut(auth),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+        ]);
+      } catch {
+        // ignore sign-out error
+      }
+    }
+
+    const nextSession = buildDefaultGuestSession(guestId, guestToken, expiresAt);
+    savePersistedGuestSession(nextSession);
+    setGuestSession(nextSession);
   };
 
   const logout = async () => {

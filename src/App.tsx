@@ -109,7 +109,7 @@ function AppRouter() {
     return <PricingPage onNavigate={navigate} />;
   }
   if (path === '/login') {
-    if (authReady && isSignedIn) {
+    if ((isGuest || authReady) && isSignedIn) {
       if (accountRestriction.blocked && !isAdmin) {
         return <AccountRestrictedPage onNavigate={navigate} />;
       }
@@ -122,7 +122,7 @@ function AppRouter() {
     return <AuthPage mode="login" onNavigate={navigate} />;
   }
   if (path === '/signup') {
-    if (authReady && isSignedIn) {
+    if ((isGuest || authReady) && isSignedIn) {
       if (accountRestriction.blocked && !isAdmin) {
         return <AccountRestrictedPage onNavigate={navigate} />;
       }
@@ -136,7 +136,7 @@ function AppRouter() {
   }
 
   // Protected workspace routes (/app/*)
-  if (loading || !authReady) {
+  if (!isGuest && (loading || !authReady)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1120]">
         <div className="text-sm font-medium text-[#64748B] dark:text-slate-400">
