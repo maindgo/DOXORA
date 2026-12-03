@@ -71,13 +71,13 @@ export function ExtractorPage({
       setLineItems(Array.isArray(data.lineItems) ? data.lineItems : []);
       setHeadings(Array.isArray(data.headings) ? data.headings : []);
       setHasResult(true);
-      await incrementAiUsage();
-      await logActivity(
+      void incrementAiUsage().catch(() => undefined);
+      void logActivity(
         'extract',
         `Extracted structured data from ${selectedDoc.name}`,
         selectedDoc.id,
         selectedDoc.name,
-      );
+      ).catch(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Extraction failed.');
     } finally {

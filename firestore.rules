@@ -238,6 +238,8 @@ service cloud.firestore {
           'id', 'ownerId', 'name', 'mimeType', 'sizeBytes', 'fileExt',
           'folderId', 'tags', 'isFavorite', 'storagePath', 'downloadUrl',
           'storageProvider', 'extractedText', 'pageCount', 'previewSnippet',
+          'docHash', 'processingStatus', 'documentCategory', 'processingError',
+          'linkedTransactionId', 'confidenceScore', 'duplicateOfDocId',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -247,7 +249,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 255
         && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 128
         && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 104857600
-        && data.fileExt in ['pdf', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'webp']
+        && data.fileExt in ['pdf', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'webp', 'csv', 'xlsx', 'xls']
         && data.folderId is string && data.folderId.size() <= 128
         && data.tags is list && data.tags.size() <= 10
         && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
@@ -258,8 +260,272 @@ service cloud.firestore {
         && data.extractedText is string && data.extractedText.size() <= 400000
         && data.pageCount is number && data.pageCount >= 0 && data.pageCount <= 5000
         && data.previewSnippet is string && data.previewSnippet.size() <= 500
+        && (!('docHash' in data) || (data.docHash is string && data.docHash.size() <= 128))
+        && (!('processingStatus' in data) || data.processingStatus in [
+          'uploading', 'reading', 'extracting', 'validating', 'checking_duplicates',
+          'saving', 'completed', 'pending_verification', 'duplicate', 'failed'
+        ])
+        && (!('documentCategory' in data) || data.documentCategory in [
+          'sales_invoice', 'purchase_invoice', 'bank_statement', 'upi_screenshot',
+          'bill_receipt', 'salary_slip', 'credit_note', 'spreadsheet', 'general_document'
+        ])
+        && (!('processingError' in data) || (data.processingError is string && data.processingError.size() <= 500))
+        && (!('linkedTransactionId' in data) || (data.linkedTransactionId is string && data.linkedTransactionId.size() <= 128))
+        && (!('confidenceScore' in data) || (data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100))
+        && (!('duplicateOfDocId' in data) || (data.duplicateOfDocId is string && data.duplicateOfDocId.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'documentId', 'documentName', 'docHash', 'documentCategory',
+          'transactionDate', 'dueDate', 'transactionId', 'invoiceNumber',
+          'senderName', 'receiverName', 'vendorName', 'customerName', 'partyId',
+          'totalAmount', 'taxableAmount', 'gstTotal', 'cgstAmount', 'sgstAmount', 'igstAmount',
+          'currency', 'paymentMethod', 'debitOrCredit', 'incomeOrExpense', 'invoiceStatus',
+          'category', 'description', 'confidenceScore', 'verificationStatus',
+          'validationIssues', 'duplicateReason', 'accountingPosted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'documentId', 'documentName', 'docHash', 'documentCategory',
+          'transactionDate', 'dueDate', 'transactionId', 'invoiceNumber',
+          'senderName', 'receiverName', 'vendorName', 'customerName', 'partyId',
+          'totalAmount', 'taxableAmount', 'gstTotal', 'cgstAmount', 'sgstAmount', 'igstAmount',
+          'currency', 'paymentMethod', 'debitOrCredit', 'incomeOrExpense', 'invoiceStatus',
+          'category', 'description', 'confidenceScore', 'verificationStatus',
+          'validationIssues', 'duplicateReason', 'accountingPosted', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.documentId)
+        && data.documentName is string && data.documentName.size() >= 1 && data.documentName.size() <= 255
+        && data.docHash is string && data.docHash.size() <= 128
+        && data.documentCategory in [
+          'sales_invoice', 'purchase_invoice', 'bank_statement', 'upi_screenshot',
+          'bill_receipt', 'salary_slip', 'credit_note', 'spreadsheet', 'general_document'
+        ]
+        && data.transactionDate is string && data.transactionDate.size() <= 32
+        && data.dueDate is string && data.dueDate.size() <= 32
+        && data.transactionId is string && data.transactionId.size() <= 128
+        && data.invoiceNumber is string && data.invoiceNumber.size() <= 128
+        && data.senderName is string && data.senderName.size() <= 200
+        && data.receiverName is string && data.receiverName.size() <= 200
+        && data.vendorName is string && data.vendorName.size() <= 200
+        && data.customerName is string && data.customerName.size() <= 200
+        && data.partyId is string && data.partyId.size() <= 128
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000000
+        && data.taxableAmount is number && data.taxableAmount >= 0 && data.taxableAmount <= 100000000000
+        && data.gstTotal is number && data.gstTotal >= 0 && data.gstTotal <= 100000000000
+        && data.cgstAmount is number && data.cgstAmount >= 0 && data.cgstAmount <= 100000000000
+        && data.sgstAmount is number && data.sgstAmount >= 0 && data.sgstAmount <= 100000000000
+        && data.igstAmount is number && data.igstAmount >= 0 && data.igstAmount <= 100000000000
+        && data.currency is string && data.currency.size() <= 16
+        && data.paymentMethod is string && data.paymentMethod.size() <= 64
+        && data.debitOrCredit in ['debit', 'credit', 'unknown']
+        && data.incomeOrExpense in ['income', 'expense', 'transfer', 'unknown']
+        && data.invoiceStatus in ['paid', 'unpaid', 'partially_paid', 'overdue', 'credit_note', 'not_applicable', 'unknown']
+        && data.category is string && data.category.size() <= 100
+        && data.description is string && data.description.size() <= 1000
+        && data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100
+        && data.verificationStatus in ['verified', 'pending_verification', 'rejected', 'duplicate']
+        && data.validationIssues is list && data.validationIssues.size() <= 20
+        && (data.validationIssues.size() == 0 || (data.validationIssues[0] is string && data.validationIssues[0].size() <= 240))
+        && data.duplicateReason is string && data.duplicateReason.size() <= 500
+        && data.accountingPosted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'documentId', 'transactionRecordId', 'invoiceNumber',
+          'invoiceKind', 'issueDate', 'dueDate', 'partyId', 'partyName',
+          'taxableAmount', 'gstTotal', 'cgstAmount', 'sgstAmount', 'igstAmount',
+          'totalAmount', 'currency', 'status', 'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'documentId', 'transactionRecordId', 'invoiceNumber',
+          'invoiceKind', 'issueDate', 'dueDate', 'partyId', 'partyName',
+          'taxableAmount', 'gstTotal', 'cgstAmount', 'sgstAmount', 'igstAmount',
+          'totalAmount', 'currency', 'status', 'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.documentId)
+        && isValidId(data.transactionRecordId)
+        && data.invoiceNumber is string && data.invoiceNumber.size() <= 128
+        && data.invoiceKind in ['sales', 'purchase', 'credit_note']
+        && data.issueDate is string && data.issueDate.size() <= 32
+        && data.dueDate is string && data.dueDate.size() <= 32
+        && data.partyId is string && data.partyId.size() <= 128
+        && data.partyName is string && data.partyName.size() <= 200
+        && data.taxableAmount is number && data.taxableAmount >= 0 && data.taxableAmount <= 100000000000
+        && data.gstTotal is number && data.gstTotal >= 0 && data.gstTotal <= 100000000000
+        && data.cgstAmount is number && data.cgstAmount >= 0 && data.cgstAmount <= 100000000000
+        && data.sgstAmount is number && data.sgstAmount >= 0 && data.sgstAmount <= 100000000000
+        && data.igstAmount is number && data.igstAmount >= 0 && data.igstAmount <= 100000000000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000000
+        && data.currency is string && data.currency.size() <= 16
+        && data.status in ['paid', 'unpaid', 'partially_paid', 'overdue', 'credit_note', 'not_applicable', 'unknown']
+        && data.verificationStatus in ['verified', 'pending_verification', 'rejected', 'duplicate']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'documentId', 'transactionRecordId', 'expenseDate',
+          'vendorId', 'vendorName', 'category', 'paymentMethod',
+          'taxableAmount', 'gstTotal', 'totalAmount', 'currency',
+          'description', 'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'documentId', 'transactionRecordId', 'expenseDate',
+          'vendorId', 'vendorName', 'category', 'paymentMethod',
+          'taxableAmount', 'gstTotal', 'totalAmount', 'currency',
+          'description', 'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.documentId)
+        && isValidId(data.transactionRecordId)
+        && data.expenseDate is string && data.expenseDate.size() <= 32
+        && data.vendorId is string && data.vendorId.size() <= 128
+        && data.vendorName is string && data.vendorName.size() <= 200
+        && data.category is string && data.category.size() <= 100
+        && data.paymentMethod is string && data.paymentMethod.size() <= 64
+        && data.taxableAmount is number && data.taxableAmount >= 0 && data.taxableAmount <= 100000000000
+        && data.gstTotal is number && data.gstTotal >= 0 && data.gstTotal <= 100000000000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000000
+        && data.currency is string && data.currency.size() <= 16
+        && data.description is string && data.description.size() <= 1000
+        && data.verificationStatus in ['verified', 'pending_verification', 'rejected', 'duplicate']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncome(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'documentId', 'transactionRecordId', 'incomeDate',
+          'customerId', 'customerName', 'category', 'paymentMethod',
+          'taxableAmount', 'gstTotal', 'totalAmount', 'currency',
+          'description', 'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'documentId', 'transactionRecordId', 'incomeDate',
+          'customerId', 'customerName', 'category', 'paymentMethod',
+          'taxableAmount', 'gstTotal', 'totalAmount', 'currency',
+          'description', 'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.documentId)
+        && isValidId(data.transactionRecordId)
+        && data.incomeDate is string && data.incomeDate.size() <= 32
+        && data.customerId is string && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() <= 200
+        && data.category is string && data.category.size() <= 100
+        && data.paymentMethod is string && data.paymentMethod.size() <= 64
+        && data.taxableAmount is number && data.taxableAmount >= 0 && data.taxableAmount <= 100000000000
+        && data.gstTotal is number && data.gstTotal >= 0 && data.gstTotal <= 100000000000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000000
+        && data.currency is string && data.currency.size() <= 16
+        && data.description is string && data.description.size() <= 1000
+        && data.verificationStatus in ['verified', 'pending_verification', 'rejected', 'duplicate']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidParty(data, userId, expectedType) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'partyType', 'name', 'normalizedName',
+          'totalAmount', 'transactionCount', 'lastTransactionDate', 'currency',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'partyType', 'name', 'normalizedName',
+          'totalAmount', 'transactionCount', 'lastTransactionDate', 'currency',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.partyType == expectedType
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.normalizedName is string && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 200
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000000000
+        && data.transactionCount is number && data.transactionCount >= 0 && data.transactionCount <= 1000000
+        && data.lastTransactionDate is string && data.lastTransactionDate.size() <= 32
+        && data.currency is string && data.currency.size() <= 16
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLedgerEntry(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'documentId', 'transactionRecordId', 'entryDate',
+          'ledgerType', 'debitAccount', 'debitAccountType', 'creditAccount', 'creditAccountType',
+          'amount', 'currency', 'narration', 'referenceNumber', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'documentId', 'transactionRecordId', 'entryDate',
+          'ledgerType', 'debitAccount', 'debitAccountType', 'creditAccount', 'creditAccountType',
+          'amount', 'currency', 'narration', 'referenceNumber', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.documentId)
+        && isValidId(data.transactionRecordId)
+        && data.entryDate is string && data.entryDate.size() <= 32
+        && data.ledgerType in ['general', 'sales', 'purchase', 'expense', 'bank', 'gst']
+        && data.debitAccount is string && data.debitAccount.size() >= 1 && data.debitAccount.size() <= 120
+        && data.debitAccountType in ['asset', 'liability', 'income', 'expense']
+        && data.creditAccount is string && data.creditAccount.size() >= 1 && data.creditAccount.size() <= 120
+        && data.creditAccountType in ['asset', 'liability', 'income', 'expense']
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000000
+        && data.currency is string && data.currency.size() <= 16
+        && data.narration is string && data.narration.size() <= 500
+        && data.referenceNumber is string && data.referenceNumber.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'action', 'documentId', 'documentName',
+          'transactionRecordId', 'status', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'action', 'documentId', 'documentName',
+          'transactionRecordId', 'status', 'summary', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.action in [
+          'document_uploaded', 'ai_extracted', 'validation_flagged',
+          'duplicate_detected', 'transaction_auto_saved', 'transaction_approved',
+          'transaction_edited', 'transaction_rejected', 'invoice_marked_paid',
+          'ledger_posted', 'processing_failed', 'processing_retried'
+        ]
+        && data.documentId is string && data.documentId.size() <= 128
+        && data.documentName is string && data.documentName.size() <= 255
+        && data.transactionRecordId is string && data.transactionRecordId.size() <= 128
+        && data.status is string && data.status.size() <= 64
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000
+        && data.createdAt is timestamp;
     }
 
     function isValidActivity(data, userId) {
@@ -410,7 +676,7 @@ service cloud.firestore {
           )
           || (
             isOwner(userId)
-            && isNotInMaintenance()
+            && (isNotInMaintenance() || isAdmin())
             && isUserDocActive(existing())
             && (
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'themePreference', 'lastActiveAt', 'updatedAt'])
@@ -489,8 +755,202 @@ service cloud.firestore {
             || incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['tags', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['storagePath', 'downloadUrl', 'storageProvider', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'processingStatus', 'documentCategory', 'processingError',
+              'linkedTransactionId', 'confidenceScore', 'duplicateOfDocId', 'docHash', 'updatedAt'
+            ])
           );
         allow delete: if isValidId(userId) && isValidId(docId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isValidId(userId) && isValidId(transactionId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(transactionId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidTransaction(incoming(), userId)
+          && incoming().id == transactionId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(transactionId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidTransaction(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().documentId == existing().documentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().verificationStatus != 'rejected' || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'transactionDate', 'dueDate', 'transactionId', 'invoiceNumber',
+            'senderName', 'receiverName', 'vendorName', 'customerName', 'partyId',
+            'totalAmount', 'taxableAmount', 'gstTotal', 'cgstAmount', 'sgstAmount', 'igstAmount',
+            'currency', 'paymentMethod', 'debitOrCredit', 'incomeOrExpense', 'invoiceStatus',
+            'category', 'description', 'verificationStatus', 'validationIssues',
+            'duplicateReason', 'accountingPosted', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(transactionId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
+      }
+
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(userId) && isValidId(invoiceId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(invoiceId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidInvoice(incoming(), userId)
+          && incoming().id == invoiceId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(invoiceId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidInvoice(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().documentId == existing().documentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().verificationStatus != 'rejected' || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'invoiceNumber', 'invoiceKind', 'issueDate', 'dueDate', 'partyId', 'partyName',
+            'taxableAmount', 'gstTotal', 'cgstAmount', 'sgstAmount', 'igstAmount',
+            'totalAmount', 'currency', 'status', 'verificationStatus', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(invoiceId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(userId) && isValidId(expenseId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(expenseId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidExpense(incoming(), userId)
+          && incoming().id == expenseId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(expenseId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidExpense(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().documentId == existing().documentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'expenseDate', 'vendorId', 'vendorName', 'category', 'paymentMethod',
+            'taxableAmount', 'gstTotal', 'totalAmount', 'currency', 'description',
+            'verificationStatus', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(expenseId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
+      }
+
+      match /income/{incomeId} {
+        allow get: if isValidId(userId) && isValidId(incomeId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(incomeId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidIncome(incoming(), userId)
+          && incoming().id == incomeId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(incomeId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidIncome(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().documentId == existing().documentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'incomeDate', 'customerId', 'customerName', 'category', 'paymentMethod',
+            'taxableAmount', 'gstTotal', 'totalAmount', 'currency', 'description',
+            'verificationStatus', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(incomeId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
+      }
+
+      match /vendors/{vendorId} {
+        allow get: if isValidId(userId) && isValidId(vendorId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(vendorId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidParty(incoming(), userId, 'vendor')
+          && incoming().id == vendorId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(vendorId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidParty(incoming(), userId, 'vendor')
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().partyType == existing().partyType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'normalizedName', 'totalAmount', 'transactionCount', 'lastTransactionDate', 'currency', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(vendorId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
+      }
+
+      match /customers/{customerId} {
+        allow get: if isValidId(userId) && isValidId(customerId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(customerId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidParty(incoming(), userId, 'customer')
+          && incoming().id == customerId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(customerId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidParty(incoming(), userId, 'customer')
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().partyType == existing().partyType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'normalizedName', 'totalAmount', 'transactionCount', 'lastTransactionDate', 'currency', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(customerId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
+      }
+
+      match /ledgerEntries/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(entryId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidLedgerEntry(incoming(), userId)
+          && incoming().id == entryId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(entryId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isPrimaryAdminEmail());
+        allow create: if isValidId(userId) && isValidId(logId) && isOwner(userId)
+          && (isNotInMaintenance() || isAdmin())
+          && isAccountActive(userId)
+          && isValidAuditLog(incoming(), userId)
+          && incoming().id == logId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(logId) && ((isOwner(userId) && (isNotInMaintenance() || isAdmin()) && isAccountActive(userId)) || isAdmin());
       }
 
       match /activities/{activityId} {

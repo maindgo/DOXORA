@@ -183,12 +183,13 @@ export async function extractPdfTextAndThumbnailClient(
 ): Promise<ClientPdfExtractionResult> {
   const renderFirstPage = options?.renderFirstPage ?? true;
   const targetWidth = options?.targetWidth ?? 680;
-  const maxChars = options?.maxChars ?? 380000;
+  const maxChars = options?.maxChars ?? 180000;
 
   const pdfjsLib = await getPdfJs();
   const loadingTask = pdfjsLib.getDocument({
-    data: new Uint8Array(bytes.slice(0)),
-    disableFontFace: false,
+    data: new Uint8Array(bytes),
+    disableFontFace: !renderFirstPage,
+    useSystemFonts: true,
   });
   const pdf = await loadingTask.promise;
 
@@ -225,7 +226,7 @@ export async function extractPdfTextAndThumbnailClient(
       : Promise.resolve(undefined);
 
     const extractPagesPromise = (async () => {
-      const batchSize = 8;
+      const batchSize = 16;
       let totalChars = 0;
       for (let start = 1; start <= pageCount; start += batchSize) {
         if (totalChars >= maxChars) break;

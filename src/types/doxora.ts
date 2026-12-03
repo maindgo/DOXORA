@@ -214,7 +214,40 @@ export interface FolderRecord {
   updatedAt: unknown;
 }
 
-export type DocumentExtension = 'pdf' | 'docx' | 'txt' | 'png' | 'jpg' | 'jpeg' | 'webp';
+export type DocumentExtension =
+  | 'pdf'
+  | 'docx'
+  | 'txt'
+  | 'png'
+  | 'jpg'
+  | 'jpeg'
+  | 'webp'
+  | 'csv'
+  | 'xlsx'
+  | 'xls';
+
+export type FinancialDocumentCategory =
+  | 'sales_invoice'
+  | 'purchase_invoice'
+  | 'bank_statement'
+  | 'upi_screenshot'
+  | 'bill_receipt'
+  | 'salary_slip'
+  | 'credit_note'
+  | 'spreadsheet'
+  | 'general_document';
+
+export type DocumentProcessingStatus =
+  | 'uploading'
+  | 'reading'
+  | 'extracting'
+  | 'validating'
+  | 'checking_duplicates'
+  | 'saving'
+  | 'completed'
+  | 'pending_verification'
+  | 'duplicate'
+  | 'failed';
 
 export interface DocumentRecord {
   id: string;
@@ -232,8 +265,241 @@ export interface DocumentRecord {
   extractedText: string;
   pageCount: number;
   previewSnippet: string;
+  docHash?: string;
+  processingStatus?: DocumentProcessingStatus;
+  documentCategory?: FinancialDocumentCategory;
+  processingError?: string;
+  linkedTransactionId?: string;
+  confidenceScore?: number;
+  duplicateOfDocId?: string;
   createdAt: unknown;
   updatedAt: unknown;
+}
+
+export type DebitCreditType = 'debit' | 'credit' | 'unknown';
+export type IncomeExpenseType = 'income' | 'expense' | 'transfer' | 'unknown';
+export type InvoiceStatusType =
+  | 'paid'
+  | 'unpaid'
+  | 'partially_paid'
+  | 'overdue'
+  | 'credit_note'
+  | 'not_applicable'
+  | 'unknown';
+export type VerificationStatus = 'verified' | 'pending_verification' | 'rejected' | 'duplicate';
+
+export interface ExtractedFinancialRecord {
+  documentType: FinancialDocumentCategory;
+  documentTypeLabel: string;
+  isFinancialDocument: boolean;
+  transactionDate: string; // YYYY-MM-DD or ''
+  dueDate: string;
+  transactionId: string;
+  invoiceNumber: string;
+  senderName: string;
+  receiverName: string;
+  vendorName: string;
+  customerName: string;
+  counterpartyRole: 'vendor' | 'customer' | 'bank' | 'employer' | 'employee' | 'other';
+  totalAmount: number | null;
+  taxableAmount: number | null;
+  gstTotal: number | null;
+  cgstAmount: number | null;
+  sgstAmount: number | null;
+  igstAmount: number | null;
+  currency: string;
+  paymentMethod: string;
+  debitOrCredit: DebitCreditType;
+  incomeOrExpense: IncomeExpenseType;
+  invoiceStatus: InvoiceStatusType;
+  category: string;
+  description: string;
+  confidenceScore: number;
+  aiWarnings: string[];
+  lineTransactions?: ExtractedLineTransaction[];
+}
+
+export interface ExtractedLineTransaction {
+  transactionDate: string;
+  transactionId: string;
+  description: string;
+  vendorOrCustomer: string;
+  totalAmount: number | null;
+  debitOrCredit: DebitCreditType;
+  incomeOrExpense: IncomeExpenseType;
+  paymentMethod: string;
+  category: string;
+  currency: string;
+}
+
+export interface TransactionRecord {
+  id: string;
+  ownerId: string;
+  documentId: string;
+  documentName: string;
+  docHash: string;
+  documentCategory: FinancialDocumentCategory;
+  transactionDate: string; // YYYY-MM-DD
+  dueDate: string;
+  transactionId: string; // UTR / Bank Ref / Txn ID
+  invoiceNumber: string;
+  senderName: string;
+  receiverName: string;
+  vendorName: string;
+  customerName: string;
+  partyId: string;
+  totalAmount: number;
+  taxableAmount: number;
+  gstTotal: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  currency: string;
+  paymentMethod: string;
+  debitOrCredit: DebitCreditType;
+  incomeOrExpense: IncomeExpenseType;
+  invoiceStatus: InvoiceStatusType;
+  category: string;
+  description: string;
+  confidenceScore: number;
+  verificationStatus: VerificationStatus;
+  validationIssues: string[];
+  duplicateReason: string;
+  accountingPosted: boolean;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface InvoiceRecord {
+  id: string;
+  ownerId: string;
+  documentId: string;
+  transactionRecordId: string;
+  invoiceNumber: string;
+  invoiceKind: 'sales' | 'purchase' | 'credit_note';
+  issueDate: string;
+  dueDate: string;
+  partyId: string;
+  partyName: string;
+  taxableAmount: number;
+  gstTotal: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  totalAmount: number;
+  currency: string;
+  status: InvoiceStatusType;
+  verificationStatus: VerificationStatus;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface ExpenseRecord {
+  id: string;
+  ownerId: string;
+  documentId: string;
+  transactionRecordId: string;
+  expenseDate: string;
+  vendorId: string;
+  vendorName: string;
+  category: string;
+  paymentMethod: string;
+  taxableAmount: number;
+  gstTotal: number;
+  totalAmount: number;
+  currency: string;
+  description: string;
+  verificationStatus: VerificationStatus;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface IncomeRecord {
+  id: string;
+  ownerId: string;
+  documentId: string;
+  transactionRecordId: string;
+  incomeDate: string;
+  customerId: string;
+  customerName: string;
+  category: string;
+  paymentMethod: string;
+  taxableAmount: number;
+  gstTotal: number;
+  totalAmount: number;
+  currency: string;
+  description: string;
+  verificationStatus: VerificationStatus;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export interface PartyRecord {
+  id: string;
+  ownerId: string;
+  partyType: 'vendor' | 'customer';
+  name: string;
+  normalizedName: string;
+  totalAmount: number;
+  transactionCount: number;
+  lastTransactionDate: string;
+  currency: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+export type LedgerBookType =
+  | 'general'
+  | 'sales'
+  | 'purchase'
+  | 'expense'
+  | 'bank'
+  | 'gst';
+
+export type AccountType = 'asset' | 'liability' | 'income' | 'expense';
+
+export interface LedgerEntryRecord {
+  id: string;
+  ownerId: string;
+  documentId: string;
+  transactionRecordId: string;
+  entryDate: string;
+  ledgerType: LedgerBookType;
+  debitAccount: string;
+  debitAccountType: AccountType;
+  creditAccount: string;
+  creditAccountType: AccountType;
+  amount: number;
+  currency: string;
+  narration: string;
+  referenceNumber: string;
+  createdAt: unknown;
+}
+
+export type FinancialAuditAction =
+  | 'document_uploaded'
+  | 'ai_extracted'
+  | 'validation_flagged'
+  | 'duplicate_detected'
+  | 'transaction_auto_saved'
+  | 'transaction_approved'
+  | 'transaction_edited'
+  | 'transaction_rejected'
+  | 'invoice_marked_paid'
+  | 'ledger_posted'
+  | 'processing_failed'
+  | 'processing_retried';
+
+export interface AuditLogRecord {
+  id: string;
+  ownerId: string;
+  action: FinancialAuditAction;
+  documentId: string;
+  documentName: string;
+  transactionRecordId: string;
+  status: string;
+  summary: string;
+  createdAt: unknown;
 }
 
 export type ActivityActionType =
@@ -281,6 +547,20 @@ export function formatBytes(bytes: number): string {
   const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const value = bytes / 1024 ** idx;
   return `${value >= 100 || idx === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[idx]}`;
+}
+
+export function formatCurrency(amount: number, currency = 'INR'): string {
+  const safeVal = Number.isFinite(amount) ? amount : 0;
+  const code = (currency || 'INR').toUpperCase();
+  try {
+    return new Intl.NumberFormat(code === 'INR' ? 'en-IN' : 'en-US', {
+      style: 'currency',
+      currency: code,
+      maximumFractionDigits: 2,
+    }).format(safeVal);
+  } catch {
+    return `${code} ${safeVal.toFixed(2)}`;
+  }
 }
 
 export function formatTimestamp(ts: unknown): string {

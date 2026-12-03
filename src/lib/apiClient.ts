@@ -12,8 +12,15 @@ export function setGuestTokenRefresher(refresher: (() => Promise<string | null>)
   guestTokenRefresher = refresher;
 }
 
-export async function getAuthHeaders(): Promise<Record<string, string>> {
+function getVerifiedFirebaseUser() {
   const user = auth?.currentUser;
+  if (!user) return null;
+  if (user.emailVerified || user.isAnonymous) return user;
+  return null;
+}
+
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+  const user = getVerifiedFirebaseUser();
   if (user) {
     const token = await user.getIdToken();
     return {
@@ -21,7 +28,7 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
     };
   }
   const guestToken = guestTokenGetter?.();
-  if (guestToken) {
+  if (guestToken && !guestToken.startsWith('local_guest_')) {
     return {
       Authorization: `Bearer ${guestToken}`,
     };
@@ -34,6 +41,9 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
       };
     }
   }
+  if (guestToken?.startsWith('local_guest_')) {
+    throw new Error('Unable to reach server for AI processing. Check your connection and try again.');
+  }
   throw new Error('Please sign in or enter Guest Mode to access workspace tools.');
 }
 
@@ -44,7 +54,7 @@ async function fetchWithGuestRefresh(
   const headers = await getAuthHeaders();
   let res = await fetch(input, buildInit(headers));
 
-  if (res.status === 401 && !auth?.currentUser && guestTokenRefresher) {
+  if (res.status === 401 && !getVerifiedFirebaseUser() && guestTokenRefresher) {
     const body = (await res.clone().json().catch(() => ({}))) as { code?: string };
     if (body.code === 'GUEST_TOKEN_EXPIRED' || guestTokenGetter?.()) {
       const nextToken = await guestTokenRefresher();

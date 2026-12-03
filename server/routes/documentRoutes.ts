@@ -129,7 +129,7 @@ documentRouter.post(
       const ext = getExtensionFromFilename(file.originalname);
       if (!ext || !isValidMimeForExt(ext, file.mimetype)) {
         res.status(400).json({
-          error: 'Unsupported file type. Upload PDF, DOCX, TXT, PNG, JPG, or WEBP files.',
+          error: 'Unsupported file type. Upload PDF, DOCX, TXT, CSV, XLSX, XLS, PNG, JPG, or WEBP files.',
         });
         return;
       }

@@ -73,13 +73,13 @@ export function QuizPage({
         difficulty,
       });
       setQuiz(data);
-      await incrementAiUsage();
-      await logActivity(
+      void incrementAiUsage().catch(() => undefined);
+      void logActivity(
         'quiz',
         `Generated ${difficulty} quiz from ${selectedDoc.name}`,
         selectedDoc.id,
         selectedDoc.name,
-      );
+      ).catch(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Quiz generation failed.');
     } finally {

@@ -48,7 +48,7 @@ const FAQS = [
 ];
 
 export function LandingPage({ onNavigate }: LandingPageProps) {
-  const { firebaseUser, isGuest, enterGuestMode } = useAuth();
+  const { firebaseUser, isGuest, enterGuestMode, platformConfig } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -163,14 +163,16 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                 </button>
                 {!isSignedIn ? (
                   <>
-                    <button
-                      type="button"
-                      disabled={guestLoading}
-                      onClick={handleGuestLaunch}
-                      className="px-5 py-3 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-[#111827] dark:text-slate-200 hover:border-[#2563EB] hover:text-[#2563EB] dark:hover:text-[#60A5FA] transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
-                    >
-                      {guestLoading ? 'Starting Guest...' : 'Continue as Guest'}
-                    </button>
+                    {!platformConfig.maintenanceMode && (
+                      <button
+                        type="button"
+                        disabled={guestLoading}
+                        onClick={handleGuestLaunch}
+                        className="px-5 py-3 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-[#111827] dark:text-slate-200 hover:border-[#2563EB] hover:text-[#2563EB] dark:hover:text-[#60A5FA] transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      >
+                        {guestLoading ? 'Starting Guest...' : 'Continue as Guest'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onNavigate('/login')}

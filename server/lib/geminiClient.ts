@@ -1,18 +1,42 @@
-import { GoogleGenAI } from '@google/genai';
+import {
+  GoogleGenAI,
+  ThinkingLevel,
+  type GenerateContentParameters,
+  type GenerateContentResponse,
+} from '@google/genai';
 
 export const GEMINI_MODEL = 'gemini-4-hydrogen';
+export const GEMINI_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey: string | undefined;
 
+function resolveGeminiApiKey(): string | undefined {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.API_KEY,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (
+      trimmed &&
+      trimmed !== 'MY_GEMINI_API_KEY' &&
+      !trimmed.startsWith('PLACEHOLDER')
+    ) {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
+
 export function isGeminiConfigured(): boolean {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+  return Boolean(resolveGeminiApiKey());
 }
 
 export function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+  const apiKey = resolveGeminiApiKey();
+  if (!apiKey) {
     throw new GeminiConfigurationError(
       'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in Settings > Secrets to enable AI features.',
     );
@@ -40,25 +64,138 @@ export class GeminiConfigurationError extends Error {
   }
 }
 
+function isAuthOrKeyFailure(rawMessage: string): boolean {
+  const lower = rawMessage.toLowerCase();
+  return (
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('api key expired') ||
+    lower.includes('permission_denied') ||
+    lower.includes('unauthenticated')
+  );
+}
+
+function isRetryableOrFallbackFailure(rawMessage: string): boolean {
+  if (isAuthOrKeyFailure(rawMessage)) return false;
+  const lower = rawMessage.toLowerCase();
+  return (
+    lower.includes('503') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded') ||
+    lower.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('500') ||
+    lower.includes('internal') ||
+    lower.includes('504') ||
+    lower.includes('deadline_exceeded') ||
+    lower.includes('not_found') ||
+    lower.includes('fetch failed') ||
+    lower.includes('econnreset') ||
+    lower.includes('etimedout')
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function generateContentWithRetry(
+  params: Omit<GenerateContentParameters, 'model'> & { model?: string },
+): Promise<GenerateContentResponse> {
+  const ai = getGeminiClient();
+  const primaryModel = params.model || GEMINI_MODEL;
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await ai.models.generateContent({
+        ...params,
+        model: primaryModel,
+      });
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!isRetryableOrFallbackFailure(msg)) {
+        throw err;
+      }
+      if (attempt === 0) {
+        await sleep(350);
+      }
+    }
+  }
+
+  // Fallback to free-tier flash-lite model when primary model experiences capacity spikes (503/429)
+  if (primaryModel !== GEMINI_FALLBACK_MODEL) {
+    const fallbackConfig = params.config ? { ...params.config } : undefined;
+    if (fallbackConfig?.thinkingConfig) {
+      fallbackConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+    }
+    return await ai.models.generateContent({
+      ...params,
+      model: GEMINI_FALLBACK_MODEL,
+      config: fallbackConfig,
+    });
+  }
+
+  throw lastError;
+}
+
+function extractReadableApiMessage(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const jsonStart = trimmed.indexOf('{');
+  if (jsonStart !== -1) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+        error?: { message?: string; status?: string };
+        message?: string;
+      };
+      const nested = parsed?.error?.message || parsed?.message;
+      if (typeof nested === 'string' && nested.trim()) {
+        return nested.trim();
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return trimmed;
+}
+
 export function formatGeminiError(error: unknown): { status: number; message: string } {
   if (error instanceof GeminiConfigurationError) {
     return { status: error.statusCode, message: error.message };
   }
   const rawMessage = error instanceof Error ? error.message : String(error);
-  if (rawMessage.includes('API_KEY_INVALID') || rawMessage.includes('PERMISSION_DENIED')) {
+  const readable = extractReadableApiMessage(rawMessage);
+  const lower = rawMessage.toLowerCase();
+
+  if (isAuthOrKeyFailure(rawMessage)) {
     return {
       status: 403,
-      message: 'Gemini API key was rejected. Please verify GEMINI_API_KEY in Settings > Secrets.',
+      message: 'Gemini API key was rejected or expired. Please check GEMINI_API_KEY in Settings > Secrets.',
     };
   }
-  if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
+  if (lower.includes('resource_exhausted') || lower.includes('429')) {
     return {
       status: 429,
       message: 'Gemini API rate or quota limit reached. Please wait a moment and try again.',
     };
   }
+  if (lower.includes('503') || lower.includes('unavailable') || lower.includes('high demand')) {
+    return {
+      status: 503,
+      message: 'AI model is temporarily busy due to high demand. Please click retry in a few seconds.',
+    };
+  }
+  if (lower.includes('not_found') || lower.includes('404')) {
+    return {
+      status: 502,
+      message: 'Requested Gemini model is currently unavailable. Please try again.',
+    };
+  }
   return {
     status: 502,
-    message: rawMessage || 'AI service encountered an unexpected error.',
+    message: readable || 'AI service encountered an unexpected error.',
   };
 }

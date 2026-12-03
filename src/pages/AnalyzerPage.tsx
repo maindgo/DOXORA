@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Download, FileSearch, Save } from 'lucide-react';
 import { QuickUploadButton } from '../components/QuickUploadButton';
 import { useAuth } from '../context/AuthContext';
-import { apiPostJson, triggerBlobDownload } from '../lib/apiClient';
-import { uploadDocumentFast } from '../lib/fastUpload';
+import { apiPostJson, getAuthHeaders, triggerBlobDownload } from '../lib/apiClient';
+import { fetchUrlAsImagePayload, uploadDocumentFast } from '../lib/fastUpload';
 
 interface AnalysisResult {
   shortSummary: string;
@@ -46,17 +46,46 @@ export function AnalyzerPage({
 
   const selectedDoc = documents.find((d) => d.id === selectedId);
 
-  const runAnalysisForDoc = async (docMeta: { id: string; name: string; extractedText: string }) => {
+  const runAnalysisForDoc = async (docMeta: {
+    id: string;
+    name: string;
+    extractedText: string;
+    downloadUrl?: string;
+    fileExt?: string;
+  }) => {
     setLoading(true);
     setError(null);
     setSavedNotice(null);
     try {
+      let imagePayload: { base64: string; mimeType: string } | null = null;
+      if (!docMeta.extractedText?.trim() && docMeta.downloadUrl) {
+        const headers = await getAuthHeaders().catch(() => undefined);
+        imagePayload = await fetchUrlAsImagePayload(docMeta.downloadUrl, headers);
+      }
+
+      if (!docMeta.extractedText?.trim() && !imagePayload) {
+        setError(
+          'No readable text or image preview was found for this file. Re-upload the PDF, DOCX, TXT, or screenshot to summarise.',
+        );
+        return;
+      }
+
       const data = await apiPostJson<AnalysisResult>('/api/ai/analyze', {
         documentName: docMeta.name,
         extractedText: docMeta.extractedText,
+        imageBase64: imagePayload?.base64,
+        imageMimeType: imagePayload?.mimeType,
       });
-      setResult(data);
-      await incrementAiUsage();
+      setResult({
+        shortSummary: data.shortSummary || '',
+        detailedSummary: data.detailedSummary || '',
+        keyPoints: Array.isArray(data.keyPoints) ? data.keyPoints : [],
+        importantDates: Array.isArray(data.importantDates) ? data.importantDates : [],
+        namesAndAmounts: Array.isArray(data.namesAndAmounts) ? data.namesAndAmounts : [],
+        actionItems: Array.isArray(data.actionItems) ? data.actionItems : [],
+        mainTopics: Array.isArray(data.mainTopics) ? data.mainTopics : [],
+      });
+      void incrementAiUsage().catch(() => undefined);
       void logActivity('analyze', `Summarised ${docMeta.name}`, docMeta.id, docMeta.name).catch(
         () => undefined,
       );
@@ -77,6 +106,7 @@ export function AnalyzerPage({
     setError(null);
     setSavedNotice(null);
     setUploading(true);
+    let analysisPromise: Promise<void> | null = null;
     try {
       const res = await uploadDocumentFast({
         file: files[0],
@@ -85,13 +115,22 @@ export function AnalyzerPage({
         profile,
         addDocumentRecord,
         logActivity,
+        onExtracted: (rec) => {
+          setSelectedId(rec.id);
+          setUploading(false);
+          analysisPromise = runAnalysisForDoc({
+            id: rec.id,
+            name: rec.name,
+            extractedText: rec.extractedText,
+            downloadUrl: rec.downloadUrl,
+            fileExt: rec.fileExt,
+          });
+        },
       });
       setSelectedId(res.record.id);
-      await runAnalysisForDoc({
-        id: res.record.id,
-        name: res.record.name,
-        extractedText: res.record.extractedText,
-      });
+      if (analysisPromise) {
+        await analysisPromise;
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
@@ -160,7 +199,7 @@ export function AnalyzerPage({
             disabled={loading || uploading}
             className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors disabled:opacity-50 cursor-pointer"
             onError={(msg) => setError(msg)}
-            onUploaded={(docId, meta) => {
+            onExtracted={(docId, meta) => {
               setSelectedId(docId);
               void runAnalysisForDoc({ id: docId, name: meta.name, extractedText: meta.extractedText });
             }}
@@ -210,7 +249,7 @@ export function AnalyzerPage({
             uploadingLabel="Uploading..."
             disabled={loading || uploading}
             onError={(msg) => setError(msg)}
-            onUploaded={(docId, meta) => {
+            onExtracted={(docId, meta) => {
               setSelectedId(docId);
               void runAnalysisForDoc({ id: docId, name: meta.name, extractedText: meta.extractedText });
             }}

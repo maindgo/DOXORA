@@ -51,8 +51,13 @@ export function CreatorPage() {
       });
       setTitle(res.title);
       setGeneratedContent(res.content);
-      await incrementAiUsage();
-      await logActivity('create', `Generated ${templateType}: ${res.title}`, refDoc?.id || '', res.title);
+      void incrementAiUsage().catch(() => undefined);
+      void logActivity(
+        'create',
+        `Generated ${templateType}: ${res.title}`,
+        refDoc?.id || '',
+        res.title,
+      ).catch(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Document generation failed.');
     } finally {

@@ -25,6 +25,7 @@ app.use((_req, res, next) => {
 app.use(express.json({ limit: '15mb' }));
 
 app.get('/api/health', async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const fb = getFirebaseConfig();
   const platform = await fetchPlatformConfigFromFirestore();
   res.json({
@@ -36,11 +37,13 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 });
 
 app.get('/api/platform-status', async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   const platform = await fetchPlatformConfigFromFirestore();
   res.json(platform);
 });
 
-app.post('/api/auth/guest', async (_req: Request, res: Response) => {
+const handleGuestIssue = async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const platform = await fetchPlatformConfigFromFirestore();
   if (platform.maintenanceMode) {
     res.status(503).json({
@@ -50,7 +53,10 @@ app.post('/api/auth/guest', async (_req: Request, res: Response) => {
     return;
   }
   res.json(issueGuestToken());
-});
+};
+
+app.post('/api/auth/guest', handleGuestIssue);
+app.get('/api/auth/guest', handleGuestIssue);
 
 app.use('/api/documents', documentRouter);
 app.use('/api/ai', aiRouter);

@@ -461,7 +461,7 @@
     },
     "DocumentRecord": {
       "title": "DocumentRecord",
-      "description": "Metadata and extracted text for an uploaded user document.",
+      "description": "Metadata, extracted text, hash, and AI processing state for an uploaded user document.",
       "type": "object",
       "properties": {
         "id": {
@@ -491,7 +491,7 @@
         },
         "fileExt": {
           "type": "string",
-          "enum": ["pdf", "docx", "txt", "png", "jpg", "jpeg", "webp"]
+          "enum": ["pdf", "docx", "txt", "png", "jpg", "jpeg", "webp", "csv", "xlsx", "xls"]
         },
         "folderId": {
           "type": "string",
@@ -526,6 +526,54 @@
           "type": "string",
           "maxLength": 500
         },
+        "docHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "processingStatus": {
+          "type": "string",
+          "enum": [
+            "uploading",
+            "reading",
+            "extracting",
+            "validating",
+            "checking_duplicates",
+            "saving",
+            "completed",
+            "pending_verification",
+            "duplicate",
+            "failed"
+          ]
+        },
+        "documentCategory": {
+          "type": "string",
+          "enum": [
+            "sales_invoice",
+            "purchase_invoice",
+            "bank_statement",
+            "upi_screenshot",
+            "bill_receipt",
+            "salary_slip",
+            "credit_note",
+            "spreadsheet",
+            "general_document"
+          ]
+        },
+        "processingError": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "linkedTransactionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "confidenceScore": {
+          "type": "number"
+        },
+        "duplicateOfDocId": {
+          "type": "string",
+          "maxLength": 128
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -553,6 +601,354 @@
         "previewSnippet",
         "createdAt",
         "updatedAt"
+      ]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "AI-extracted and validated financial transaction record linked to an uploaded document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentName": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "docHash": { "type": "string", "maxLength": 128 },
+        "documentCategory": {
+          "type": "string",
+          "enum": [
+            "sales_invoice",
+            "purchase_invoice",
+            "bank_statement",
+            "upi_screenshot",
+            "bill_receipt",
+            "salary_slip",
+            "credit_note",
+            "spreadsheet",
+            "general_document"
+          ]
+        },
+        "transactionDate": { "type": "string", "maxLength": 32 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 200 },
+        "receiverName": { "type": "string", "maxLength": 200 },
+        "vendorName": { "type": "string", "maxLength": 200 },
+        "customerName": { "type": "string", "maxLength": 200 },
+        "partyId": { "type": "string", "maxLength": 128 },
+        "totalAmount": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "gstTotal": { "type": "number" },
+        "cgstAmount": { "type": "number" },
+        "sgstAmount": { "type": "number" },
+        "igstAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "paymentMethod": { "type": "string", "maxLength": 64 },
+        "debitOrCredit": { "type": "string", "enum": ["debit", "credit", "unknown"] },
+        "incomeOrExpense": { "type": "string", "enum": ["income", "expense", "transfer", "unknown"] },
+        "invoiceStatus": {
+          "type": "string",
+          "enum": ["paid", "unpaid", "partially_paid", "overdue", "credit_note", "not_applicable", "unknown"]
+        },
+        "category": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "confidenceScore": { "type": "number" },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_verification", "rejected", "duplicate"] },
+        "validationIssues": { "type": "array" },
+        "duplicateReason": { "type": "string", "maxLength": 500 },
+        "accountingPosted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "documentId",
+        "documentName",
+        "docHash",
+        "documentCategory",
+        "transactionDate",
+        "dueDate",
+        "transactionId",
+        "invoiceNumber",
+        "senderName",
+        "receiverName",
+        "vendorName",
+        "customerName",
+        "partyId",
+        "totalAmount",
+        "taxableAmount",
+        "gstTotal",
+        "cgstAmount",
+        "sgstAmount",
+        "igstAmount",
+        "currency",
+        "paymentMethod",
+        "debitOrCredit",
+        "incomeOrExpense",
+        "invoiceStatus",
+        "category",
+        "description",
+        "confidenceScore",
+        "verificationStatus",
+        "validationIssues",
+        "duplicateReason",
+        "accountingPosted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InvoiceRecord": {
+      "title": "InvoiceRecord",
+      "description": "Structured sales invoice, purchase invoice, or credit note record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transactionRecordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 128 },
+        "invoiceKind": { "type": "string", "enum": ["sales", "purchase", "credit_note"] },
+        "issueDate": { "type": "string", "maxLength": 32 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "partyId": { "type": "string", "maxLength": 128 },
+        "partyName": { "type": "string", "maxLength": 200 },
+        "taxableAmount": { "type": "number" },
+        "gstTotal": { "type": "number" },
+        "cgstAmount": { "type": "number" },
+        "sgstAmount": { "type": "number" },
+        "igstAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "status": {
+          "type": "string",
+          "enum": ["paid", "unpaid", "partially_paid", "overdue", "credit_note", "not_applicable", "unknown"]
+        },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_verification", "rejected", "duplicate"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "documentId",
+        "transactionRecordId",
+        "invoiceNumber",
+        "invoiceKind",
+        "issueDate",
+        "dueDate",
+        "partyId",
+        "partyName",
+        "taxableAmount",
+        "gstTotal",
+        "cgstAmount",
+        "sgstAmount",
+        "igstAmount",
+        "totalAmount",
+        "currency",
+        "status",
+        "verificationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Verified or pending expenditure record extracted from bills, receipts, or purchase invoices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transactionRecordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "expenseDate": { "type": "string", "maxLength": 32 },
+        "vendorId": { "type": "string", "maxLength": 128 },
+        "vendorName": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 100 },
+        "paymentMethod": { "type": "string", "maxLength": 64 },
+        "taxableAmount": { "type": "number" },
+        "gstTotal": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_verification", "rejected", "duplicate"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "documentId",
+        "transactionRecordId",
+        "expenseDate",
+        "vendorId",
+        "vendorName",
+        "category",
+        "paymentMethod",
+        "taxableAmount",
+        "gstTotal",
+        "totalAmount",
+        "currency",
+        "description",
+        "verificationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IncomeRecord": {
+      "title": "IncomeRecord",
+      "description": "Verified or pending income record extracted from sales invoices, salary slips, or credits.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transactionRecordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "incomeDate": { "type": "string", "maxLength": 32 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 100 },
+        "paymentMethod": { "type": "string", "maxLength": 64 },
+        "taxableAmount": { "type": "number" },
+        "gstTotal": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_verification", "rejected", "duplicate"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "documentId",
+        "transactionRecordId",
+        "incomeDate",
+        "customerId",
+        "customerName",
+        "category",
+        "paymentMethod",
+        "taxableAmount",
+        "gstTotal",
+        "totalAmount",
+        "currency",
+        "description",
+        "verificationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PartyRecord": {
+      "title": "PartyRecord",
+      "description": "Vendor or customer directory profile aggregating transaction history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partyType": { "type": "string", "enum": ["vendor", "customer"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "normalizedName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "totalAmount": { "type": "number" },
+        "transactionCount": { "type": "number" },
+        "lastTransactionDate": { "type": "string", "maxLength": 32 },
+        "currency": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "partyType",
+        "name",
+        "normalizedName",
+        "totalAmount",
+        "transactionCount",
+        "lastTransactionDate",
+        "currency",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LedgerEntryRecord": {
+      "title": "LedgerEntryRecord",
+      "description": "Balanced double-entry accounting journal line.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transactionRecordId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entryDate": { "type": "string", "maxLength": 32 },
+        "ledgerType": { "type": "string", "enum": ["general", "sales", "purchase", "expense", "bank", "gst"] },
+        "debitAccount": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "debitAccountType": { "type": "string", "enum": ["asset", "liability", "income", "expense"] },
+        "creditAccount": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "creditAccountType": { "type": "string", "enum": ["asset", "liability", "income", "expense"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "narration": { "type": "string", "maxLength": 500 },
+        "referenceNumber": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "documentId",
+        "transactionRecordId",
+        "entryDate",
+        "ledgerType",
+        "debitAccount",
+        "debitAccountType",
+        "creditAccount",
+        "creditAccountType",
+        "amount",
+        "currency",
+        "narration",
+        "referenceNumber",
+        "createdAt"
+      ]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Immutable financial processing, duplicate detection, and verification audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": {
+          "type": "string",
+          "enum": [
+            "document_uploaded",
+            "ai_extracted",
+            "validation_flagged",
+            "duplicate_detected",
+            "transaction_auto_saved",
+            "transaction_approved",
+            "transaction_edited",
+            "transaction_rejected",
+            "invoice_marked_paid",
+            "ledger_posted",
+            "processing_failed",
+            "processing_retried"
+          ]
+        },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "documentName": { "type": "string", "maxLength": 255 },
+        "transactionRecordId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 64 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "action",
+        "documentId",
+        "documentName",
+        "transactionRecordId",
+        "status",
+        "summary",
+        "createdAt"
       ]
     },
     "ActivityLog": {
@@ -717,7 +1113,39 @@
     },
     "/users/{userId}/documents/{docId}": {
       "schema": { "$ref": "#/entities/DocumentRecord" },
-      "description": "User-owned document metadata and extracted content."
+      "description": "User-owned document metadata, extracted content, hash, and AI processing status."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "User-owned AI-extracted and verified financial transactions."
+    },
+    "/users/{userId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/InvoiceRecord" },
+      "description": "User-owned sales invoices, purchase invoices, and credit notes."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "User-owned expense records."
+    },
+    "/users/{userId}/income/{incomeId}": {
+      "schema": { "$ref": "#/entities/IncomeRecord" },
+      "description": "User-owned income records."
+    },
+    "/users/{userId}/vendors/{vendorId}": {
+      "schema": { "$ref": "#/entities/PartyRecord" },
+      "description": "User-owned vendor profiles and aggregated spend history."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/PartyRecord" },
+      "description": "User-owned customer profiles and aggregated revenue history."
+    },
+    "/users/{userId}/ledgerEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntryRecord" },
+      "description": "Balanced double-entry accounting ledger journal entries."
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Immutable financial processing, duplicate detection, and verification audit trail."
     },
     "/users/{userId}/activities/{activityId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },

@@ -16,6 +16,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   onSnapshot,
   query,
   serverTimestamp,
@@ -102,7 +103,23 @@ function loadPersistedGuestSession(): GuestSessionState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as GuestSessionState;
     if (!parsed?.guestId || !parsed?.guestToken || !parsed?.profile) return null;
-    return parsed;
+    // Ephemeral blob: URLs created in a prior tab cannot resolve after reload
+    const cleanedDocs = Array.isArray(parsed.documents)
+      ? parsed.documents.map((d) => ({
+          ...d,
+          downloadUrl:
+            typeof d.downloadUrl === 'string' && d.downloadUrl.startsWith('blob:')
+              ? ''
+              : d.downloadUrl || '',
+        }))
+      : [];
+    return {
+      ...parsed,
+      documents: cleanedDocs,
+      folders: Array.isArray(parsed.folders) ? parsed.folders : [],
+      activities: Array.isArray(parsed.activities) ? parsed.activities : [],
+      drafts: Array.isArray(parsed.drafts) ? parsed.drafts : [],
+    };
   } catch {
     return null;
   }
@@ -115,7 +132,31 @@ function savePersistedGuestSession(session: GuestSessionState | null): void {
       window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
       return;
     }
-    const serialized = JSON.stringify(session);
+    // Strip ephemeral blob: URLs and cap total JSON size so localStorage quota is never exceeded
+    const sanitizeDocs = (maxTextPerDoc: number) =>
+      session.documents.map((d) => ({
+        ...d,
+        downloadUrl: d.downloadUrl.startsWith('blob:') ? '' : d.downloadUrl,
+        extractedText:
+          d.extractedText.length > maxTextPerDoc
+            ? d.extractedText.slice(0, maxTextPerDoc)
+            : d.extractedText,
+      }));
+
+    let payload: GuestSessionState = {
+      ...session,
+      documents: sanitizeDocs(180000),
+    };
+    let serialized = JSON.stringify(payload);
+    if (serialized.length > 2_400_000) {
+      payload = { ...session, documents: sanitizeDocs(40000) };
+      serialized = JSON.stringify(payload);
+    }
+    if (serialized.length > 2_400_000) {
+      payload = { ...session, documents: sanitizeDocs(4000), drafts: session.drafts.slice(0, 10) };
+      serialized = JSON.stringify(payload);
+    }
+
     try {
       window.localStorage.setItem(GUEST_STORAGE_KEY, serialized);
     } catch {
@@ -171,7 +212,22 @@ interface AuthContextValue {
   addDocumentRecord: (record: Omit<DocumentRecord, 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   updateDocumentRecord: (
     docId: string,
-    updates: Partial<Pick<DocumentRecord, 'name' | 'isFavorite' | 'folderId' | 'tags'>>,
+    updates: Partial<
+      Pick<
+        DocumentRecord,
+        | 'name'
+        | 'isFavorite'
+        | 'folderId'
+        | 'tags'
+        | 'processingStatus'
+        | 'documentCategory'
+        | 'processingError'
+        | 'linkedTransactionId'
+        | 'confidenceScore'
+        | 'duplicateOfDocId'
+        | 'docHash'
+      >
+    >,
   ) => Promise<void>;
   deleteDocumentRecord: (docItem: DocumentRecord) => Promise<void>;
   createFolderRecord: (name: string, color: string) => Promise<void>;
@@ -222,26 +278,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     savePersistedGuestSession(guestSession);
   }, [guestSession]);
 
-  const refreshGuestSessionToken = useCallback(async (): Promise<string | null> => {
-    try {
-      const res = await fetch('/api/auth/guest', { method: 'POST' });
-      if (!res.ok) return null;
-      const data = (await res.json()) as { guestToken: string; guestId: string; expiresAt: number };
-      guestTokenRef.current = data.guestToken;
-      setGuestSession((prev) =>
-        prev
-          ? {
-              ...prev,
-              guestToken: data.guestToken,
-              expiresAt: data.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
-            }
-          : prev,
-      );
-      return data.guestToken;
-    } catch {
-      return null;
+  const requestGuestSessionFromServer = useCallback(async (): Promise<
+    | { kind: 'ok'; guestToken: string; guestId: string; expiresAt: number }
+    | { kind: 'maintenance'; error: string }
+    | { kind: 'unavailable' }
+  > => {
+    const attempts: Array<() => Promise<Response>> = [
+      () =>
+        fetch('/api/auth/guest', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+        }),
+      () =>
+        fetch('/api/auth/guest', {
+          method: 'GET',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+        }),
+    ];
+
+    for (const runAttempt of attempts) {
+      try {
+        const res = await runAttempt();
+        const data = (await res.json().catch(() => ({}))) as {
+          guestToken?: string;
+          guestId?: string;
+          expiresAt?: number;
+          error?: string;
+          code?: string;
+        };
+        if (res.status === 503 && data.code === 'MAINTENANCE_MODE') {
+          setPlatformConfig((prev) => ({ ...prev, maintenanceMode: true }));
+          return {
+            kind: 'maintenance',
+            error:
+              data.error ||
+              'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
+          };
+        }
+        if (res.ok && data.guestToken && data.guestId) {
+          return {
+            kind: 'ok',
+            guestToken: data.guestToken,
+            guestId: data.guestId,
+            expiresAt: data.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
+          };
+        }
+      } catch {
+        // try next method / fallback
+      }
     }
+    return { kind: 'unavailable' };
   }, []);
+
+  const refreshGuestSessionToken = useCallback(async (): Promise<string | null> => {
+    const result = await requestGuestSessionFromServer();
+    if (result.kind !== 'ok') return null;
+    guestTokenRef.current = result.guestToken;
+    setGuestSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            guestToken: result.guestToken,
+            expiresAt: result.expiresAt,
+          }
+        : prev,
+    );
+    return result.guestToken;
+  }, [requestGuestSessionFromServer]);
 
   useEffect(() => {
     setGuestTokenGetter(() => guestTokenRef.current);
@@ -251,6 +356,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setGuestTokenRefresher(null);
     };
   }, [refreshGuestSessionToken]);
+
+  // Proactively refresh expired persisted guest tokens on startup
+  useEffect(() => {
+    if (
+      initialGuest &&
+      initialGuest.expiresAt <= Date.now() + 60_000 &&
+      !platformConfig.maintenanceMode
+    ) {
+      void refreshGuestSessionToken();
+    }
+  }, [initialGuest, platformConfig.maintenanceMode, refreshGuestSessionToken]);
 
   // Initial health & platform status check
   useEffect(() => {
@@ -787,14 +903,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const enterGuestMode = async () => {
     try {
-      if (platformConfig.maintenanceMode) {
-        throw new Error(
-          'DOXORA is currently undergoing scheduled maintenance. Please try again later.',
-        );
+      const result = await requestGuestSessionFromServer();
+      if (result.kind === 'maintenance') {
+        throw new Error(result.error);
       }
 
-      // Clear any stale non-verified Firebase user so it cannot clash with Guest Mode
-      if (auth?.currentUser && !auth.currentUser.isAnonymous && !auth.currentUser.emailVerified) {
+      const expiresAt =
+        result.kind === 'ok' ? result.expiresAt : Date.now() + 24 * 60 * 60 * 1000;
+      const guestId =
+        result.kind === 'ok' ? result.guestId : createSafeId('guest_local');
+      const guestToken =
+        result.kind === 'ok' ? result.guestToken : `local_guest_${guestId}`;
+
+      // Set guestTokenRef before signing out Firebase user so onAuthStateChanged does not wipe guest state
+      guestTokenRef.current = guestToken;
+      if (auth?.currentUser) {
         try {
           await signOut(auth);
         } catch {
@@ -802,25 +925,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const res = await fetch('/api/auth/guest', { method: 'POST' });
-      const data = (await res.json().catch(() => ({}))) as {
-        guestToken?: string;
-        guestId?: string;
-        expiresAt?: number;
-        error?: string;
-      };
-      if (!res.ok || !data.guestToken || !data.guestId) {
-        throw new Error(data.error || 'Unable to start Guest Mode right now. Please try again.');
-      }
-
-      guestTokenRef.current = data.guestToken;
       const now = new Date();
       const nextSession: GuestSessionState = {
-        guestId: data.guestId,
-        guestToken: data.guestToken,
-        expiresAt: data.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
+        guestId,
+        guestToken,
+        expiresAt,
         profile: {
-          uid: data.guestId,
+          uid: guestId,
           email: 'Guest Session (Local)',
           displayName: 'Guest User',
           plan: 'free',
@@ -1042,19 +1153,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!firebaseUser || !db) return;
     const docPath = `users/${firebaseUser.uid}/documents/${record.id}`;
     try {
-      await Promise.all([
-        setDoc(doc(db, 'users', firebaseUser.uid, 'documents', record.id), {
-          ...record,
-          ownerId: firebaseUser.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }),
-        updateDoc(doc(db, 'users', firebaseUser.uid), {
-          storageUsedBytes: (profile?.storageUsedBytes ?? 0) + record.sizeBytes,
-          lastActiveAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }),
-      ]);
+      await setDoc(doc(db, 'users', firebaseUser.uid, 'documents', record.id), {
+        ...record,
+        ownerId: firebaseUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      void updateDoc(doc(db, 'users', firebaseUser.uid), {
+        storageUsedBytes: increment(record.sizeBytes),
+        lastActiveAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, docPath);
     }
@@ -1062,7 +1171,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateDocumentRecord = async (
     docId: string,
-    updates: Partial<Pick<DocumentRecord, 'name' | 'isFavorite' | 'folderId' | 'tags'>>,
+    updates: Partial<
+      Pick<
+        DocumentRecord,
+        | 'name'
+        | 'isFavorite'
+        | 'folderId'
+        | 'tags'
+        | 'processingStatus'
+        | 'documentCategory'
+        | 'processingError'
+        | 'linkedTransactionId'
+        | 'confidenceScore'
+        | 'duplicateOfDocId'
+        | 'docHash'
+      >
+    >,
   ) => {
     if (isGuest) {
       setGuestSession((prev) =>
@@ -1325,7 +1449,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const subcollections = ['documents', 'folders', 'activities', 'drafts', 'notifications'] as const;
+    const subcollections = [
+      'documents',
+      'folders',
+      'activities',
+      'drafts',
+      'notifications',
+      'transactions',
+      'invoices',
+      'expenses',
+      'income',
+      'vendors',
+      'customers',
+      'ledgerEntries',
+      'auditLogs',
+    ] as const;
     for (const sub of subcollections) {
       const field = sub === 'notifications' ? 'recipientUid' : 'ownerId';
       const q = query(collection(db, 'users', uid, sub), where(field, '==', uid));

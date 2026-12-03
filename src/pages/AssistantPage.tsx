@@ -91,13 +91,13 @@ export function AssistantPage({
         },
       ]);
 
-      await incrementAiUsage();
-      await logActivity(
+      void incrementAiUsage().catch(() => undefined);
+      void logActivity(
         'assistant',
         `Asked AI Assistant: ${trimmed.slice(0, 80)}`,
         selectedDocs[0].id,
         selectedDocs.map((d) => d.name).join(' & '),
-      );
+      ).catch(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Assistant request failed.');
     } finally {

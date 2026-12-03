@@ -54,13 +54,13 @@ export function TranslatorPage({
         },
       );
       setTranslatedText(res.translatedText);
-      await incrementAiUsage();
-      await logActivity(
+      void incrementAiUsage().catch(() => undefined);
+      void logActivity(
         'translate',
         `Translated ${selectedDoc.name} to ${targetLanguage}`,
         selectedDoc.id,
         selectedDoc.name,
-      );
+      ).catch(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Translation failed.');
     } finally {

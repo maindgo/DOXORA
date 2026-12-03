@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Loader2, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { uploadDocumentFast } from '../lib/fastUpload';
+import { UNIVERSAL_FILE_INPUT_ACCEPT, uploadDocumentFast } from '../lib/fastUpload';
 
 interface QuickUploadButtonProps {
   label?: string;
@@ -9,6 +9,7 @@ interface QuickUploadButtonProps {
   folderId?: string;
   className?: string;
   disabled?: boolean;
+  onExtracted?: (docId: string, meta: { name: string; extractedText: string }) => void;
   onUploaded?: (docId: string, meta: { name: string; extractedText: string; elapsedMs: number }) => void;
   onError?: (message: string) => void;
 }
@@ -19,6 +20,7 @@ export function QuickUploadButton({
   folderId = '',
   className = '',
   disabled = false,
+  onExtracted,
   onUploaded,
   onError,
 }: QuickUploadButtonProps) {
@@ -39,6 +41,13 @@ export function QuickUploadButton({
         folderId,
         addDocumentRecord,
         logActivity,
+        onExtracted: onExtracted
+          ? (rec) =>
+              onExtracted(rec.id, {
+                name: rec.name,
+                extractedText: rec.extractedText,
+              })
+          : undefined,
       });
       onUploaded?.(result.record.id, {
         name: result.record.name,
@@ -58,7 +67,7 @@ export function QuickUploadButton({
       <input
         ref={inputRef}
         type="file"
-        accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp"
+        accept={UNIVERSAL_FILE_INPUT_ACCEPT}
         onChange={(e) => handleFiles(e.target.files)}
         className="hidden"
       />

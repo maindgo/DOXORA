@@ -1,11 +1,23 @@
 import { ThinkingLevel } from '@google/genai';
 import mammoth from 'mammoth';
-import { GEMINI_MODEL, getGeminiClient, isGeminiConfigured } from './geminiClient.ts';
+import { parseCsvText, parseXlsFallbackBytes, parseXlsxBytes } from '../../src/lib/spreadsheetParser.ts';
+import { GEMINI_MODEL, generateContentWithRetry, isGeminiConfigured } from './geminiClient.ts';
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
-export const MAX_EXTRACTED_CHARS = 380000;
+export const MAX_EXTRACTED_CHARS = 200000;
 
-export const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'webp'] as const;
+export const ALLOWED_EXTENSIONS = [
+  'pdf',
+  'docx',
+  'txt',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'csv',
+  'xlsx',
+  'xls',
+] as const;
 export type AllowedExtension = (typeof ALLOWED_EXTENSIONS)[number];
 
 export interface ExtractionResult {
@@ -24,18 +36,38 @@ export function getExtensionFromFilename(filename: string): AllowedExtension | n
 }
 
 export function isValidMimeForExt(ext: AllowedExtension, mimeType: string): boolean {
-  const m = mimeType.toLowerCase();
-  if (ext === 'pdf') return m === 'application/pdf' || m === 'application/octet-stream';
+  const m = (mimeType || '').toLowerCase().trim();
+  if (!m || m === 'application/octet-stream') return true;
+  if (ext === 'pdf') return m === 'application/pdf';
   if (ext === 'docx') {
     return (
       m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-      m === 'application/zip' ||
-      m === 'application/octet-stream'
+      m === 'application/zip'
     );
   }
-  if (ext === 'txt') return m.startsWith('text/') || m === 'application/octet-stream';
-  if (ext === 'png') return m === 'image/png';
-  if (ext === 'jpg' || ext === 'jpeg') return m === 'image/jpeg' || m === 'image/jpg';
+  if (ext === 'txt') return m.startsWith('text/');
+  if (ext === 'csv') return m === 'text/csv' || m === 'application/csv' || m === 'text/plain' || m === 'application/vnd.ms-excel';
+  if (ext === 'xlsx') {
+    return (
+      m === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+      m === 'application/zip' ||
+      m === 'application/vnd.ms-excel'
+    );
+  }
+  if (ext === 'xls') {
+    return (
+      m === 'application/vnd.ms-excel' ||
+      m === 'application/excel' ||
+      m === 'application/x-excel' ||
+      m === 'text/html' ||
+      m === 'text/xml' ||
+      m === 'application/xml'
+    );
+  }
+  if (ext === 'png') return m === 'image/png' || m === 'image/x-png';
+  if (ext === 'jpg' || ext === 'jpeg') {
+    return m === 'image/jpeg' || m === 'image/jpg' || m === 'image/pjpeg' || m === 'image/jfif';
+  }
   if (ext === 'webp') return m === 'image/webp';
   return false;
 }
@@ -64,7 +96,7 @@ async function extractTextFromPdfBuffer(buffer: Buffer): Promise<{ text: string;
   try {
     const pageCount = pdfDoc.numPages;
     const pages: string[] = new Array(pageCount).fill('');
-    const batchSize = 8;
+    const batchSize = 16;
     let totalChars = 0;
 
     for (let start = 1; start <= pageCount; start += batchSize) {
@@ -105,9 +137,8 @@ async function extractTextWithGeminiVision(
   if (!isGeminiConfigured()) {
     return '';
   }
-  const ai = getGeminiClient();
   const base64Data = buffer.toString('base64');
-  const response = await ai.models.generateContent({
+  const response = await generateContentWithRetry({
     model: GEMINI_MODEL,
     contents: {
       parts: [
@@ -136,7 +167,9 @@ export async function extractDocumentContent(
 ): Promise<ExtractionResult> {
   const fileExt = getExtensionFromFilename(filename);
   if (!fileExt || !isValidMimeForExt(fileExt, mimeType)) {
-    throw new Error('Unsupported file type. Allowed formats: PDF, DOCX, TXT, PNG, JPG, WEBP.');
+    throw new Error(
+      'Unsupported file type. Allowed formats: PDF, DOCX, TXT, CSV, XLSX, XLS, PNG, JPG, WEBP.',
+    );
   }
 
   if (fileExt === 'txt') {
@@ -146,6 +179,42 @@ export async function extractDocumentContent(
       extractedText: raw,
       pageCount: linePages,
       previewSnippet: makeSnippet(raw),
+      fileExt,
+      ocrUsed: false,
+    };
+  }
+
+  if (fileExt === 'csv') {
+    const parsed = parseCsvText(buffer.toString('utf-8'));
+    const finalText = truncateText(parsed.text);
+    return {
+      extractedText: finalText,
+      pageCount: Math.max(1, Math.ceil(parsed.rowCount / 40)),
+      previewSnippet: makeSnippet(finalText),
+      fileExt,
+      ocrUsed: false,
+    };
+  }
+
+  if (fileExt === 'xlsx') {
+    const parsed = await parseXlsxBytes(new Uint8Array(buffer));
+    const finalText = truncateText(parsed.text);
+    return {
+      extractedText: finalText,
+      pageCount: parsed.sheetCount,
+      previewSnippet: makeSnippet(finalText),
+      fileExt,
+      ocrUsed: false,
+    };
+  }
+
+  if (fileExt === 'xls') {
+    const parsed = await parseXlsFallbackBytes(new Uint8Array(buffer));
+    const finalText = truncateText(parsed.text);
+    return {
+      extractedText: finalText,
+      pageCount: parsed.sheetCount,
+      previewSnippet: makeSnippet(finalText),
       fileExt,
       ocrUsed: false,
     };
@@ -173,7 +242,7 @@ export async function extractDocumentContent(
       const ocrText = await extractTextWithGeminiVision(
         buffer,
         'application/pdf',
-        'Perform accurate OCR on this PDF document. Preserve headings, tables, numbers, dates, and page order. Return only the extracted document text without commentary.',
+        'Perform accurate OCR on this PDF document. Preserve headings, tables, numbers, dates, tax fields, transaction IDs, and page order. Return only the extracted document text without commentary.',
       );
       if (ocrText) {
         finalText = truncateText(ocrText);
@@ -193,12 +262,17 @@ export async function extractDocumentContent(
   // Image files: PNG, JPG, JPEG, WEBP
   let ocrText = '';
   let ocrUsed = false;
-  const resolvedMime = fileExt === 'jpg' ? 'image/jpeg' : mimeType;
+  const resolvedMime =
+    fileExt === 'jpg' || fileExt === 'jpeg'
+      ? 'image/jpeg'
+      : fileExt === 'png'
+        ? 'image/png'
+        : 'image/webp';
   if (isGeminiConfigured()) {
     ocrText = await extractTextWithGeminiVision(
       buffer,
       resolvedMime,
-      'Transcribe all visible text, tables, dates, names, amounts, and key document structure from this image accurately. If there is little text, provide a concise factual description of the visible document.',
+      'Transcribe all visible text, tables, dates, transaction IDs, UTR/reference numbers, invoice numbers, names, amounts, GST/CGST/SGST/IGST figures, payment method, and status accurately.',
     );
     ocrUsed = Boolean(ocrText);
   }

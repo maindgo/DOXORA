@@ -5,6 +5,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
 import { WorkspaceShell } from './components/WorkspaceShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { FinanceProvider } from './context/FinanceContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AccountRestrictedPage } from './pages/AccountRestrictedPage';
 import { AuthPage } from './pages/AuthPage';
@@ -13,6 +14,9 @@ import { LandingPage } from './pages/LandingPage';
 import { MaintenancePage } from './pages/MaintenancePage';
 import { PricingPage } from './pages/PricingPage';
 
+const AccountingPage = lazy(() =>
+  import('./pages/AccountingPage').then((m) => ({ default: m.AccountingPage })),
+);
 const AdminDashboardPage = lazy(() =>
   import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
 );
@@ -39,6 +43,9 @@ const PhaseTwoPage = lazy(() =>
 );
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const TransactionsPage = lazy(() =>
+  import('./pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage })),
 );
 
 function AppRouter() {
@@ -152,6 +159,10 @@ function AppRouter() {
     switch (path) {
       case '/app':
         return <DashboardPage onNavigate={navigate} />;
+      case '/app/transactions':
+        return <TransactionsPage onNavigate={navigate} />;
+      case '/app/accounting':
+        return <AccountingPage onNavigate={navigate} />;
       case '/app/documents':
         return <DocumentsPage initialDocId={selectedDocId} onNavigate={navigate} />;
       case '/app/assistant':
@@ -230,9 +241,11 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
-          {!splashDone && <SplashScreen onComplete={handleSplashComplete} />}
-          <AppRouter />
-          <OfflineIndicator />
+          <FinanceProvider>
+            {!splashDone && <SplashScreen onComplete={handleSplashComplete} />}
+            <AppRouter />
+            <OfflineIndicator />
+          </FinanceProvider>
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

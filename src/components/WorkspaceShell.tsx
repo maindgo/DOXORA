@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   CreditCard,
   FileDiff,
   FilePenLine,
@@ -15,6 +16,7 @@ import {
   Menu,
   MessageSquareText,
   Moon,
+  Receipt,
   Scissors,
   Settings,
   ShieldCheck,
@@ -45,7 +47,9 @@ export interface NavItem {
 export const WORKSPACE_NAV_ITEMS: NavItem[] = [
   // Phase 1 Core Focus
   { path: '/app', label: 'Dashboard', group: 'Core Workspace', icon: LayoutDashboard },
-  { path: '/app/documents', label: 'My Documents & Upload', group: 'Core Workspace', icon: Files },
+  { path: '/app/transactions', label: 'Transactions & Invoices', group: 'Core Workspace', icon: Receipt },
+  { path: '/app/accounting', label: 'Accounting & Ledgers', group: 'Core Workspace', icon: BookOpen },
+  { path: '/app/documents', label: 'Document Library', group: 'Core Workspace', icon: Files },
   { path: '/app/assistant', label: 'Chat with Documents', group: 'Core Workspace', icon: MessageSquareText },
   { path: '/app/analyzer', label: 'AI Summarise', group: 'Core Workspace', icon: FileSearch },
   { path: '/app/pdf-tools', label: 'PDF Merge / Split / Compress', group: 'Core Workspace', icon: Scissors },
