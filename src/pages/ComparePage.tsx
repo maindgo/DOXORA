@@ -572,17 +572,20 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
       .map((l) => l.index);
   }, [cappedSideRows, cappedUnifiedLines, viewMode]);
 
-  const activeRowIndex =
+  const safeActiveCursor =
     changeAnchorIndices.length > 0
-      ? changeAnchorIndices[Math.min(activeChangeCursor, changeAnchorIndices.length - 1)]
-      : null;
+      ? Math.min(activeChangeCursor, changeAnchorIndices.length - 1)
+      : 0;
+
+  const activeRowIndex =
+    changeAnchorIndices.length > 0 ? changeAnchorIndices[safeActiveCursor] : null;
 
   const jumpToChange = (direction: 'prev' | 'next') => {
     if (changeAnchorIndices.length === 0) return;
     const nextCursor =
       direction === 'next'
-        ? (activeChangeCursor + 1) % changeAnchorIndices.length
-        : (activeChangeCursor - 1 + changeAnchorIndices.length) % changeAnchorIndices.length;
+        ? (safeActiveCursor + 1) % changeAnchorIndices.length
+        : (safeActiveCursor - 1 + changeAnchorIndices.length) % changeAnchorIndices.length;
     setActiveChangeCursor(nextCursor);
     const targetRowIdx = changeAnchorIndices[nextCursor];
     const el = rowRefs.current.get(targetRowIdx);
@@ -1293,7 +1296,10 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
                 <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-slate-900">
                   <button
                     type="button"
-                    onClick={() => setViewMode('side_by_side')}
+                    onClick={() => {
+                      setViewMode('side_by_side');
+                      setActiveChangeCursor(0);
+                    }}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
                       viewMode === 'side_by_side'
                         ? 'bg-[#2563EB] text-white'
@@ -1304,7 +1310,10 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setViewMode('unified')}
+                    onClick={() => {
+                      setViewMode('unified');
+                      setActiveChangeCursor(0);
+                    }}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
                       viewMode === 'unified'
                         ? 'bg-[#2563EB] text-white'
@@ -1403,7 +1412,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
                     <span className="px-2.5 py-1 border-x border-slate-200 dark:border-slate-700 font-mono tabular-nums text-[11px] text-[#64748B] dark:text-slate-300">
-                      {activeChangeCursor + 1} / {changeAnchorIndices.length}
+                      {safeActiveCursor + 1} / {changeAnchorIndices.length}
                     </span>
                     <button
                       type="button"

@@ -37,6 +37,9 @@ const PhaseTwoPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
+const TranslatorPage = lazy(() =>
+  import('./pages/TranslatorPage').then((m) => ({ default: m.TranslatorPage })),
+);
 
 function AppRouter() {
   const {
@@ -166,7 +169,7 @@ function AppRouter() {
       case '/app/compare':
         return <ComparePage initialDocId={selectedDocId} />;
       case '/app/translate':
-        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="AI Document Translator" />;
+        return <TranslatorPage initialDocId={selectedDocId} onNavigate={navigate} />;
       case '/app/quiz':
         return <PhaseTwoPage onNavigate={navigate} highlightedFeature="AI Quiz Generator" />;
       case '/app/history':

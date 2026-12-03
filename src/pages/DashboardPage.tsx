@@ -6,6 +6,7 @@ import {
   FileSearch,
   FileText,
   FolderHeart,
+  Languages,
   RefreshCw,
   Scissors,
   Search,
@@ -289,7 +290,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
       </div>
 
       {/* Quick Actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <button
           type="button"
           onClick={() => onNavigate('/app/documents')}
@@ -299,6 +300,27 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           <div className="min-w-0">
             <p className="text-sm font-semibold truncate">Document Library</p>
             <p className="text-xs text-blue-100 truncate">PDF, DOCX, Image, CSV</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('/app/translate')}
+          className="flex items-center gap-3 p-4 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:border-[#2563EB] transition-colors text-left cursor-pointer"
+        >
+          <Languages className="w-5 h-5 text-[#2563EB] shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-[#111827] dark:text-white truncate">
+                Translate Documents
+              </p>
+              <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300 shrink-0">
+                Beta
+              </span>
+            </div>
+            <p className="text-xs text-[#64748B] dark:text-slate-400 truncate">
+              Hinglish &amp; all languages
+            </p>
           </div>
         </button>
 

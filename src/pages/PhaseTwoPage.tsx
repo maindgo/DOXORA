@@ -53,13 +53,6 @@ const UPCOMING_AI_FEATURES = [
     badge: 'Coming Soon',
   },
   {
-    id: 'translate',
-    name: 'AI Document Translator',
-    description: 'Translate documents into different languages.',
-    icon: Languages,
-    badge: 'Coming Soon',
-  },
-  {
     id: 'grammar',
     name: 'Grammar Checker',
     description: 'Identify grammatical mistakes and improve writing quality.',
@@ -105,7 +98,7 @@ export function PhaseTwoPage({ onNavigate, highlightedFeature }: PhaseTwoPagePro
           <p className="text-base sm:text-lg text-[#64748B] dark:text-slate-300 leading-relaxed">
             {activeFeature
               ? `${activeFeature.description} These AI tools are currently being upgraded and will launch in an upcoming release.`
-              : 'All DOXORA AI tools—including Chat with Documents, AI Summarise, Document Creator, Smart Extractor, Translator, and Quiz Generator—are coming soon.'}
+              : 'All upcoming DOXORA AI tools—including Chat with Documents, AI Summarise, Document Creator, Smart Extractor, and Quiz Generator—are coming soon.'}
           </p>
         </div>
 
@@ -120,7 +113,7 @@ export function PhaseTwoPage({ onNavigate, highlightedFeature }: PhaseTwoPagePro
             <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-[#2563EB] via-[#60A5FA] to-[#2563EB] animate-pulse" />
           </div>
           <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-            Your Document Library, Favorites &amp; Folders, PDF Tools, and Document Comparison (Beta) are active right now.
+            Your Document Library, Document Translator (Beta · All Languages &amp; Hinglish), Favorites &amp; Folders, PDF Tools, and Document Comparison (Beta) are active right now.
           </p>
         </div>
 
@@ -132,6 +125,14 @@ export function PhaseTwoPage({ onNavigate, highlightedFeature }: PhaseTwoPagePro
           >
             <Files className="w-3.5 h-3.5" />
             <span>Open Document Library</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/translate')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#111827] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <Languages className="w-3.5 h-3.5 text-[#2563EB]" />
+            <span>Document Translator (Beta)</span>
           </button>
           <button
             type="button"
