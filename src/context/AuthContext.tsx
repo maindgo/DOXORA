@@ -319,7 +319,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 12000);
       try {
-        return await fetch('/api/auth/guest', {
+        return await fetch(`/api/auth/guest?t=${Date.now()}`, {
           method,
           cache: 'no-store',
           credentials: 'same-origin',
