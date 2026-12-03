@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   ClipboardPaste,
+  FileDiff,
   FileSearch,
   FileText,
   FolderHeart,
-  MessageSquareText,
   RefreshCw,
   Scissors,
   Search,
@@ -336,21 +336,21 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
 
         <button
           type="button"
-          onClick={() => onNavigate('/app/assistant')}
+          onClick={() => onNavigate('/app/compare')}
           className="flex items-center gap-3 p-4 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:border-[#2563EB] transition-colors text-left cursor-pointer"
         >
-          <MessageSquareText className="w-5 h-5 text-slate-400 shrink-0" />
+          <FileDiff className="w-5 h-5 text-[#2563EB] shrink-0" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-semibold text-[#111827] dark:text-white truncate">
-                Chat &amp; AI Summarise
+                Compare Documents
               </p>
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-[#2563EB] dark:text-[#60A5FA] shrink-0">
-                Soon
+              <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300 shrink-0">
+                Beta
               </span>
             </div>
             <p className="text-xs text-[#64748B] dark:text-slate-400 truncate">
-              AI tools · Coming Soon
+              Side-by-side &amp; word diff
             </p>
           </div>
         </button>

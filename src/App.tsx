@@ -16,6 +16,9 @@ import { PricingPage } from './pages/PricingPage';
 const AdminDashboardPage = lazy(() =>
   import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
 );
+const ComparePage = lazy(() =>
+  import('./pages/ComparePage').then((m) => ({ default: m.ComparePage })),
+);
 const DocumentsPage = lazy(() =>
   import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })),
 );
@@ -161,7 +164,7 @@ function AppRouter() {
       case '/app/pdf-tools':
         return <PdfToolsPage />;
       case '/app/compare':
-        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="Document Comparison" />;
+        return <ComparePage initialDocId={selectedDocId} />;
       case '/app/translate':
         return <PhaseTwoPage onNavigate={navigate} highlightedFeature="AI Document Translator" />;
       case '/app/quiz':

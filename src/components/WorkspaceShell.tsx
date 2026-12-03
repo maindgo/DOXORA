@@ -39,6 +39,7 @@ export interface NavItem {
   group: 'Core Workspace' | 'AI & More Tools' | 'Account' | 'Administration';
   icon: React.ComponentType<{ className?: string }>;
   comingSoon?: boolean;
+  beta?: boolean;
   adminOnly?: boolean;
 }
 
@@ -48,6 +49,7 @@ export const WORKSPACE_NAV_ITEMS: NavItem[] = [
   { path: '/app/documents', label: 'Document Library', group: 'Core Workspace', icon: Files },
   { path: '/app/pdf-tools', label: 'PDF Merge / Split / Compress', group: 'Core Workspace', icon: Scissors },
   { path: '/app/folders', label: 'Favorites & Folders', group: 'Core Workspace', icon: FolderHeart },
+  { path: '/app/compare', label: 'Document Comparison', group: 'Core Workspace', icon: FileDiff, beta: true },
   { path: '/app/history', label: 'Activity History', group: 'Core Workspace', icon: History },
 
   // AI & Phase 2 Tools — Coming Soon
@@ -56,7 +58,6 @@ export const WORKSPACE_NAV_ITEMS: NavItem[] = [
   { path: '/app/phase-2', label: 'All Upcoming AI Tools', group: 'AI & More Tools', icon: Sparkles, comingSoon: true },
   { path: '/app/creator', label: 'AI Document Creator', group: 'AI & More Tools', icon: FilePenLine, comingSoon: true },
   { path: '/app/extractor', label: 'Smart Data Extractor', group: 'AI & More Tools', icon: TableProperties, comingSoon: true },
-  { path: '/app/compare', label: 'Document Comparison', group: 'AI & More Tools', icon: FileDiff, comingSoon: true },
   { path: '/app/translate', label: 'AI Document Translator', group: 'AI & More Tools', icon: Languages, comingSoon: true },
   { path: '/app/quiz', label: 'AI Quiz Generator', group: 'AI & More Tools', icon: GraduationCap, comingSoon: true },
 
@@ -175,6 +176,11 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
                       <Icon className="w-4 h-4 shrink-0" />
                       <span className="truncate">{item.label}</span>
                     </span>
+                    {item.beta && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300 shrink-0">
+                        Beta
+                      </span>
+                    )}
                     {item.comingSoon && (
                       <span className="text-[10px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-slate-500 shrink-0">
                         Soon
@@ -275,6 +281,7 @@ export function WorkspaceShell({ currentPath, onNavigate, children }: WorkspaceS
               <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
               <span className="font-display font-semibold text-[#111827] dark:text-white truncate">
                 {activeItem.label}
+                {activeItem.beta ? ' · Beta' : ''}
                 {activeItem.comingSoon && activeItem.path !== '/app/phase-2' ? ' · Coming Soon' : ''}
               </span>
             </div>

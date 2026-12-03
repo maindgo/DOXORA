@@ -53,13 +53,6 @@ const UPCOMING_AI_FEATURES = [
     badge: 'Coming Soon',
   },
   {
-    id: 'compare',
-    name: 'Document Comparison',
-    description: 'Compare two documents and identify their differences automatically.',
-    icon: FileDiff,
-    badge: 'Coming Soon',
-  },
-  {
     id: 'translate',
     name: 'AI Document Translator',
     description: 'Translate documents into different languages.',
@@ -112,7 +105,7 @@ export function PhaseTwoPage({ onNavigate, highlightedFeature }: PhaseTwoPagePro
           <p className="text-base sm:text-lg text-[#64748B] dark:text-slate-300 leading-relaxed">
             {activeFeature
               ? `${activeFeature.description} These AI tools are currently being upgraded and will launch in an upcoming release.`
-              : "All DOXORA AI tools—including Chat with Documents, AI Summarise, Document Creator, Smart Extractor, Comparison, Translator, and Quiz Generator—are coming soon."}
+              : 'All DOXORA AI tools—including Chat with Documents, AI Summarise, Document Creator, Smart Extractor, Translator, and Quiz Generator—are coming soon.'}
           </p>
         </div>
 
@@ -127,7 +120,7 @@ export function PhaseTwoPage({ onNavigate, highlightedFeature }: PhaseTwoPagePro
             <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-[#2563EB] via-[#60A5FA] to-[#2563EB] animate-pulse" />
           </div>
           <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-            Your Document Library, Favorites &amp; Folders, and PDF Merge / Split / Compress tools are active right now.
+            Your Document Library, Favorites &amp; Folders, PDF Tools, and Document Comparison (Beta) are active right now.
           </p>
         </div>
 
@@ -139,6 +132,14 @@ export function PhaseTwoPage({ onNavigate, highlightedFeature }: PhaseTwoPagePro
           >
             <Files className="w-3.5 h-3.5" />
             <span>Open Document Library</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/compare')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#111827] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <FileDiff className="w-3.5 h-3.5 text-[#2563EB]" />
+            <span>Document Comparison (Beta)</span>
           </button>
           <button
             type="button"

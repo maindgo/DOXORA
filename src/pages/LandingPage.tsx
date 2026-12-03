@@ -335,8 +335,8 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                   <FileDiff className="w-4 h-4" />
                   <span>04. Compare &amp; Translate</span>
                 </span>
-                <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
-                  Coming Soon
+                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                  Compare Beta · Translate Soon
                 </span>
               </div>
               <h3 className="font-display text-xl font-bold text-[#111827] dark:text-white">

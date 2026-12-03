@@ -570,6 +570,13 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                   </button>
                   <button
                     type="button"
+                    onClick={() => onNavigate('/app/compare', docItem.id)}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 cursor-pointer whitespace-nowrap"
+                  >
+                    Compare · Beta
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => onNavigate('/app/assistant')}
                     className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                   >
@@ -718,6 +725,17 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
 
             <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = previewDoc.id;
+                    setPreviewDoc(null);
+                    onNavigate('/app/compare', id);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 cursor-pointer"
+                >
+                  Compare · Beta
+                </button>
                 <button
                   type="button"
                   onClick={() => {
