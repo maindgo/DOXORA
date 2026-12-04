@@ -16,6 +16,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { PdfFirstPagePreview } from '../components/PdfFirstPagePreview';
 import { useAuth } from '../context/AuthContext';
 import { triggerBlobDownload } from '../lib/apiClient';
+import { formatAppError, getTimestampMs } from '../lib/appErrors';
 import {
   extractClipboardImageFiles,
   readClipboardImagesFromNavigator,
@@ -139,12 +140,8 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
     list.sort((a, b) => {
       if (sortBy === 'name') return a.name.localeCompare(b.name);
       if (sortBy === 'size') return b.sizeBytes - a.sizeBytes;
-      const ta =
-        (a.updatedAt as { toMillis?: () => number })?.toMillis?.() ??
-        (a.updatedAt instanceof Date ? a.updatedAt.getTime() : 0);
-      const tb =
-        (b.updatedAt as { toMillis?: () => number })?.toMillis?.() ??
-        (b.updatedAt instanceof Date ? b.updatedAt.getTime() : 0);
+      const ta = getTimestampMs(a.updatedAt);
+      const tb = getTimestampMs(b.updatedAt);
       return sortBy === 'oldest' ? ta - tb : tb - ta;
     });
     return list;
@@ -193,7 +190,7 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
           setStatusMsg(`${results.length} documents uploaded and indexed in ${maxSec}s.`);
         }
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Upload failed.');
+        setErrorMsg(formatAppError(err, 'Upload failed.'));
       } finally {
         setUploading(false);
         setUploadStage('');
@@ -241,27 +238,58 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!renameTarget || !renameValue.trim()) return;
+    setErrorMsg(null);
     const nextName = renameValue.trim().slice(0, 255);
-    await updateDocumentRecord(renameTarget.id, { name: nextName });
-    await logActivity('rename', `Renamed document to ${nextName}`, renameTarget.id, nextName);
-    setRenameTarget(null);
+    try {
+      await updateDocumentRecord(renameTarget.id, { name: nextName });
+      void logActivity('rename', `Renamed document to ${nextName}`, renameTarget.id, nextName).catch(
+        () => undefined,
+      );
+      setRenameTarget(null);
+    } catch (err) {
+      setErrorMsg(formatAppError(err, 'Unable to rename document.'));
+    }
   };
 
   const handleSaveTags = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tagTarget) return;
+    setErrorMsg(null);
     const tags = tagInput
       .split(',')
       .map((t) => t.trim().slice(0, 40))
       .filter(Boolean)
       .slice(0, 10);
-    await updateDocumentRecord(tagTarget.id, { tags });
-    setTagTarget(null);
+    try {
+      await updateDocumentRecord(tagTarget.id, { tags });
+      setTagTarget(null);
+    } catch (err) {
+      setErrorMsg(formatAppError(err, 'Unable to save document tags.'));
+    }
+  };
+
+  const handleToggleFavorite = async (docItem: DocumentRecord) => {
+    setErrorMsg(null);
+    try {
+      await updateDocumentRecord(docItem.id, { isFavorite: !docItem.isFavorite });
+    } catch (err) {
+      setErrorMsg(formatAppError(err, 'Unable to update favorite status.'));
+    }
+  };
+
+  const handleMoveFolder = async (docItem: DocumentRecord, folderId: string) => {
+    setErrorMsg(null);
+    try {
+      await updateDocumentRecord(docItem.id, { folderId });
+    } catch (err) {
+      setErrorMsg(formatAppError(err, 'Unable to move document to folder.'));
+    }
   };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
+    setErrorMsg(null);
     try {
       await deleteDocumentRecord(deleteTarget);
       await deleteCachedPdfThumbnail(deleteTarget.id);
@@ -270,8 +298,13 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
         delete next[deleteTarget.id];
         return next;
       });
-      await logActivity('delete', `Deleted ${deleteTarget.name}`, deleteTarget.id, deleteTarget.name);
+      void logActivity('delete', `Deleted ${deleteTarget.name}`, deleteTarget.id, deleteTarget.name).catch(
+        () => undefined,
+      );
       if (previewDoc?.id === deleteTarget.id) setPreviewDoc(null);
+      setDeleteTarget(null);
+    } catch (err) {
+      setErrorMsg(formatAppError(err, 'Unable to delete document.'));
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
@@ -494,9 +527,7 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        updateDocumentRecord(docItem.id, { isFavorite: !docItem.isFavorite })
-                      }
+                      onClick={() => void handleToggleFavorite(docItem)}
                       aria-label={docItem.isFavorite ? 'Remove favorite' : 'Add favorite'}
                       className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                     >
@@ -606,7 +637,7 @@ export function DocumentsPage({ initialDocId, onNavigate }: DocumentsPageProps) 
 
                   <select
                     value={docItem.folderId}
-                    onChange={(e) => updateDocumentRecord(docItem.id, { folderId: e.target.value })}
+                    onChange={(e) => void handleMoveFolder(docItem, e.target.value)}
                     aria-label="Move to folder"
                     title="Move to folder"
                     className="px-2 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"

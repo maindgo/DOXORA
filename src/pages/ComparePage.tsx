@@ -40,9 +40,10 @@ import {
   generateComparisonPdfBytes,
 } from '../lib/comparePdfExport';
 import {
-  extractFileFast,
-  UNIVERSAL_FILE_INPUT_ACCEPT,
-} from '../lib/fastUpload';
+  EXTRA_TEXT_INPUT_ACCEPT,
+  extractAnyTextDocument,
+  formatAppError,
+} from '../lib/appErrors';
 import { formatBytes } from '../types/doxora';
 
 interface ComparePageProps {
@@ -274,6 +275,11 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
         setLeftLabel(target.name);
         setLeftText(target.extractedText || '');
         setLeftTouched(true);
+        if (!target.extractedText?.trim()) {
+          setNotice(
+            `"${target.name}" has no selectable text available to compare. Upload a text-based PDF, DOCX, TXT, or MD file, or paste text directly.`,
+          );
+        }
         if (!rightTouched) {
           const other = documents.find((d) => d.id !== target.id);
           if (other) {
@@ -357,7 +363,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
 
       setLoadingSide(side);
       try {
-        const res = await extractFileFast(file, { renderPdfThumb: false });
+        const res = await extractAnyTextDocument(file);
         const extracted = res.extractedText || '';
 
         if (side === 'left') {
@@ -382,9 +388,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
         setCompared(false);
       } catch (err) {
         setError(
-          err instanceof Error
-            ? err.message
-            : `Unable to read "${file.name}" for comparison.`,
+          formatAppError(err, `Unable to read "${file.name}" for comparison.`),
         );
       } finally {
         setLoadingSide(null);
@@ -438,6 +442,8 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
     setRightLabel(leftLabel === 'Document A (Baseline)' ? 'Document B (Revised)' : leftLabel);
     setLeftTouched(true);
     setRightTouched(true);
+    setExpandedFoldKeys(new Set());
+    setActiveChangeCursor(0);
   };
 
   const handleClearSide = (side: 'left' | 'right') => {
@@ -526,51 +532,55 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
     });
   }, [diffResult, lineFilter, normalizedSearch]);
 
-  const cappedSideRows = useMemo(
-    () => filteredSideRows.slice(0, MAX_RENDERED_ALL_LINES),
-    [filteredSideRows],
-  );
-  const cappedUnifiedLines = useMemo(
-    () => filteredUnifiedLines.slice(0, MAX_RENDERED_ALL_LINES),
-    [filteredUnifiedLines],
-  );
-
   const shouldCollapseUnchanged =
     collapseContext && lineFilter === 'all' && !normalizedSearch;
 
-  const sideChunks = useMemo(
+  const allSideChunks = useMemo(
     () =>
       collapseUnchangedRuns<SideBySideDiffRow>(
-        cappedSideRows,
+        filteredSideRows,
         (r) => r.rowType === 'unchanged',
         expandedFoldKeys,
         shouldCollapseUnchanged,
       ),
-    [cappedSideRows, expandedFoldKeys, shouldCollapseUnchanged],
+    [filteredSideRows, expandedFoldKeys, shouldCollapseUnchanged],
   );
 
-  const unifiedChunks = useMemo(
+  const allUnifiedChunks = useMemo(
     () =>
       collapseUnchangedRuns<UnifiedDiffLine>(
-        cappedUnifiedLines,
+        filteredUnifiedLines,
         (l) => l.type === 'unchanged',
         expandedFoldKeys,
         shouldCollapseUnchanged,
       ),
-    [cappedUnifiedLines, expandedFoldKeys, shouldCollapseUnchanged],
+    [filteredUnifiedLines, expandedFoldKeys, shouldCollapseUnchanged],
   );
+
+  const sideChunks = useMemo(
+    () => allSideChunks.slice(0, MAX_RENDERED_ALL_LINES),
+    [allSideChunks],
+  );
+
+  const unifiedChunks = useMemo(
+    () => allUnifiedChunks.slice(0, MAX_RENDERED_ALL_LINES),
+    [allUnifiedChunks],
+  );
+
+  const activeChunkCount =
+    viewMode === 'side_by_side' ? allSideChunks.length : allUnifiedChunks.length;
 
   // Ordered list of changed row indices for Prev / Next Change navigation
   const changeAnchorIndices = useMemo(() => {
     if (viewMode === 'side_by_side') {
-      return cappedSideRows
-        .filter((r) => r.rowType !== 'unchanged')
-        .map((r) => r.index);
+      return sideChunks
+        .filter((c): c is { kind: 'item'; item: SideBySideDiffRow } => c.kind === 'item' && c.item.rowType !== 'unchanged')
+        .map((c) => c.item.index);
     }
-    return cappedUnifiedLines
-      .filter((l) => l.type !== 'unchanged')
-      .map((l) => l.index);
-  }, [cappedSideRows, cappedUnifiedLines, viewMode]);
+    return unifiedChunks
+      .filter((c): c is { kind: 'item'; item: UnifiedDiffLine } => c.kind === 'item' && c.item.type !== 'unchanged')
+      .map((c) => c.item.index);
+  }, [sideChunks, unifiedChunks, viewMode]);
 
   const safeActiveCursor =
     changeAnchorIndices.length > 0
@@ -643,7 +653,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
         `Exported ${changesOnlyReport ? 'Changes Only' : 'Full Line-by-Line'} PDF comparison report.`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate PDF comparison report.');
+      setError(formatAppError(err, 'Unable to generate PDF comparison report.'));
     } finally {
       setExportingType(null);
     }
@@ -665,7 +675,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
       triggerBlobDownload(blob, `${buildSafeBaseFilename(leftLabel, rightLabel)}.docx`);
       setNotice('Exported Word (.docx) comparison report.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate Word comparison report.');
+      setError(formatAppError(err, 'Unable to generate Word comparison report.'));
     } finally {
       setExportingType(null);
     }
@@ -680,7 +690,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
       result: diffResult,
       includeUnchanged: lineFilter === 'all',
     });
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
     triggerBlobDownload(blob, `${buildSafeBaseFilename(leftLabel, rightLabel)}.csv`);
   };
 
@@ -983,7 +993,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
                     <input
                       ref={leftFileRef}
                       type="file"
-                      accept={UNIVERSAL_FILE_INPUT_ACCEPT}
+                      accept={EXTRA_TEXT_INPUT_ACCEPT}
                       onChange={(e) => void handleUploadSide('left', e.target.files)}
                       className="hidden"
                     />
@@ -1076,7 +1086,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
                     <input
                       ref={rightFileRef}
                       type="file"
-                      accept={UNIVERSAL_FILE_INPUT_ACCEPT}
+                      accept={EXTRA_TEXT_INPUT_ACCEPT}
                       onChange={(e) => void handleUploadSide('right', e.target.files)}
                       className="hidden"
                     />
@@ -1136,7 +1146,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
       {diffResult && (
         <div
           ref={diffContainerRef}
-          className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+          className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl"
         >
           {/* Summary Metrics & Export Bar */}
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
@@ -1463,7 +1473,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
               </button>
             </div>
           ) : viewMode === 'side_by_side' ? (
-            <div className="overflow-x-auto max-h-[680px] overflow-y-auto">
+            <div className="overflow-x-auto max-h-[680px] overflow-y-auto rounded-b-2xl">
               <div className="min-w-[720px] divide-y divide-slate-100 dark:divide-slate-800/80 font-mono text-[12.5px] leading-[1.6]">
                 <div className="grid grid-cols-2 bg-slate-50 dark:bg-slate-900 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-800 text-[11px] font-sans font-semibold text-[#64748B] dark:text-slate-400">
                   <div className="px-4 py-2 border-r border-slate-200 dark:border-slate-800 truncate">
@@ -1582,7 +1592,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
               </div>
             </div>
           ) : (
-            <div className="overflow-x-auto max-h-[680px] overflow-y-auto font-mono text-[12.5px] leading-[1.6] divide-y divide-slate-100 dark:divide-slate-800/70">
+            <div className="overflow-x-auto max-h-[680px] overflow-y-auto rounded-b-2xl font-mono text-[12.5px] leading-[1.6] divide-y divide-slate-100 dark:divide-slate-800/70">
               <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-50 dark:bg-slate-900 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-800 text-[11px] font-sans font-semibold text-[#64748B] dark:text-slate-400">
                 <span className="w-9 text-right shrink-0">A #</span>
                 <span className="w-9 text-right shrink-0">B #</span>
@@ -1665,11 +1675,11 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
             </div>
           )}
 
-          {totalViewCount > MAX_RENDERED_ALL_LINES && (
-            <div className="px-5 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs text-[#64748B] dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
+          {activeChunkCount > MAX_RENDERED_ALL_LINES && (
+            <div className="px-5 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 rounded-b-2xl text-xs text-[#64748B] dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
               <span>
                 Displaying first {MAX_RENDERED_ALL_LINES.toLocaleString()} of{' '}
-                {totalViewCount.toLocaleString()} rows.
+                {activeChunkCount.toLocaleString()} visible diff blocks/rows ({totalViewCount.toLocaleString()} total lines).
               </span>
               {lineFilter !== 'changes' && (
                 <button

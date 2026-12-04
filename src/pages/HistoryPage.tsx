@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { History, Trash2 } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
+import { formatAppError } from '../lib/appErrors';
 import { formatTimestamp } from '../types/doxora';
 
 export function HistoryPage() {
@@ -9,6 +10,7 @@ export function HistoryPage() {
   const [filterType, setFilterType] = useState('all');
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     if (filterType === 'all') return activities;
@@ -17,11 +19,24 @@ export function HistoryPage() {
 
   const handleClearAll = async () => {
     setClearing(true);
+    setErrorMsg(null);
     try {
       await clearAllActivities();
       setConfirmClear(false);
+    } catch (err) {
+      setErrorMsg(formatAppError(err, 'Unable to clear activity history.'));
+      setConfirmClear(false);
     } finally {
       setClearing(false);
+    }
+  };
+
+  const handleDeleteEntry = async (id: string) => {
+    setErrorMsg(null);
+    try {
+      await deleteActivityRecord(id);
+    } catch (err) {
+      setErrorMsg(formatAppError(err, 'Unable to delete activity entry.'));
     }
   };
 
@@ -69,6 +84,15 @@ export function HistoryPage() {
         </div>
       </div>
 
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-700 dark:text-red-300"
+        >
+          {errorMsg}
+        </div>
+      )}
+
       {filtered.length === 0 ? (
         <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center space-y-2">
           <History className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto" />
@@ -97,7 +121,7 @@ export function HistoryPage() {
               </div>
               <button
                 type="button"
-                onClick={() => deleteActivityRecord(act.id)}
+                onClick={() => void handleDeleteEntry(act.id)}
                 aria-label="Delete log entry"
                 className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
               >

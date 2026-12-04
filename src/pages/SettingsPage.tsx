@@ -3,6 +3,7 @@ import { ShieldCheck, Trash2 } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { formatAppError } from '../lib/appErrors';
 import { formatBytes, PLAN_CONFIGS, type PlanTierId } from '../types/doxora';
 
 export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -41,7 +42,7 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
       });
       setSavedMsg('Profile and appearance settings updated.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to save settings.');
+      setErrorMsg(formatAppError(err, 'Unable to save settings.'));
     } finally {
       setSaving(false);
     }
@@ -55,7 +56,7 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
       setDeleteOpen(false);
       onNavigate('/');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Account deletion failed.';
+      const msg = formatAppError(err, 'Account deletion failed.');
       if (msg.includes('requires-recent-login')) {
         setErrorMsg(
           'For security, deleting your account requires a recent login. Please sign out, sign back in, and retry deletion.',
@@ -66,6 +67,17 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
       setDeleteOpen(false);
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handlePlanChange = async (nextPlan: PlanTierId) => {
+    setErrorMsg(null);
+    setSavedMsg(null);
+    try {
+      await updateUserProfileSettings({ plan: nextPlan });
+      setSavedMsg(`Updated workspace tier to ${PLAN_CONFIGS[nextPlan].name}.`);
+    } catch (err) {
+      setErrorMsg(formatAppError(err, 'Unable to update workspace tier.'));
     }
   };
 
@@ -203,9 +215,7 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
           </label>
           <select
             value={profile?.plan ?? 'free'}
-            onChange={(e) =>
-              updateUserProfileSettings({ plan: e.target.value as PlanTierId })
-            }
+            onChange={(e) => void handlePlanChange(e.target.value as PlanTierId)}
             className="w-full sm:w-64 px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
           >
             {Object.values(PLAN_CONFIGS).map((p) => (

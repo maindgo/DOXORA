@@ -238,7 +238,15 @@ interface AuthContextValue {
     category: string;
     sourceDocumentId: string;
     content: string;
-  }) => Promise<void>;
+  }) => Promise<string>;
+  updateDraftRecord: (
+    draftId: string,
+    updates: {
+      title: string;
+      category: string;
+      content: string;
+    },
+  ) => Promise<void>;
   deleteDraftRecord: (draftId: string) => Promise<void>;
   deleteActivityRecord: (activityId: string) => Promise<void>;
   clearAllActivities: () => Promise<void>;
@@ -1336,7 +1344,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     category: string;
     sourceDocumentId: string;
     content: string;
-  }) => {
+  }): Promise<string> => {
     const id = createSafeId('art');
     if (isGuest) {
       const now = new Date();
@@ -1361,10 +1369,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           : prev,
       );
-      return;
+      return id;
     }
 
-    if (!firebaseUser || !db) return;
+    if (!firebaseUser || !db) return id;
     const path = `users/${firebaseUser.uid}/drafts/${id}`;
     try {
       await setDoc(doc(db, 'users', firebaseUser.uid, 'drafts', id), {
@@ -1380,6 +1388,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
+    }
+    return id;
+  };
+
+  const updateDraftRecord = async (
+    draftId: string,
+    updates: {
+      title: string;
+      category: string;
+      content: string;
+    },
+  ) => {
+    const cleanTitle = updates.title.slice(0, 200);
+    const cleanCategory = updates.category.slice(0, 80);
+    const cleanContent = updates.content.slice(0, 380000);
+    if (isGuest) {
+      const now = new Date();
+      setGuestSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              drafts: prev.drafts.map((d) =>
+                d.id === draftId
+                  ? {
+                      ...d,
+                      title: cleanTitle,
+                      category: cleanCategory,
+                      content: cleanContent,
+                      updatedAt: now,
+                    }
+                  : d,
+              ),
+            }
+          : prev,
+      );
+      return;
+    }
+
+    if (!firebaseUser || !db) return;
+    const path = `users/${firebaseUser.uid}/drafts/${draftId}`;
+    try {
+      await updateDoc(doc(db, 'users', firebaseUser.uid, 'drafts', draftId), {
+        title: cleanTitle,
+        category: cleanCategory,
+        content: cleanContent,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
     }
   };
 
@@ -1519,6 +1576,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         createFolderRecord,
         deleteFolderRecord,
         saveDraftRecord,
+        updateDraftRecord,
         deleteDraftRecord,
         deleteActivityRecord,
         clearAllActivities,

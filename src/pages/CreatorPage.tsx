@@ -27,6 +27,7 @@ import {
   Save,
   Sparkles,
   Table as TableIcon,
+  Trash2,
   Undo2,
   Upload,
   Wand2,
@@ -35,17 +36,22 @@ import { QuickUploadButton } from '../components/QuickUploadButton';
 import { useAuth } from '../context/AuthContext';
 import { apiPostJson, triggerBlobDownload } from '../lib/apiClient';
 import {
+  EXTRA_TEXT_INPUT_ACCEPT,
+  extractAnyTextDocument,
+  formatAppError,
+} from '../lib/appErrors';
+import {
   buildEditorDocumentHtml,
   buildEditorDocumentPlainText,
   buildEditorDocumentRtf,
   generateEditorAllFormatsZip,
   generateEditorDocxBlob,
   generateEditorDocumentPdfBytes,
+  parseInlineMarkdownSegments,
   parseMarkdownBlocks,
   type EditorExportFormat,
 } from '../lib/editorExport';
-import { extractFileFast, UNIVERSAL_FILE_INPUT_ACCEPT } from '../lib/fastUpload';
-import { createSafeId } from '../types/doxora';
+import { createSafeId, formatBytes, PLAN_CONFIGS } from '../types/doxora';
 
 interface CreatorPageProps {
   initialDocId?: string;
@@ -146,14 +152,48 @@ function buildExportFilename(title: string, templateType: string, ext: string): 
   return `${base}.${ext}`;
 }
 
+function renderInlineMarkdownJsx(text: string): React.ReactNode {
+  const segments = parseInlineMarkdownSegments(text);
+  return segments.map((seg, idx) => {
+    if (seg.bold) {
+      return (
+        <strong key={idx} className="font-semibold text-[#0F172A] dark:text-white">
+          {seg.text}
+        </strong>
+      );
+    }
+    if (seg.italic) {
+      return (
+        <em key={idx} className="italic">
+          {seg.text}
+        </em>
+      );
+    }
+    if (seg.code) {
+      return (
+        <code
+          key={idx}
+          className="font-mono text-[0.9em] px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[#111827] dark:text-slate-100"
+        >
+          {seg.text}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{seg.text}</React.Fragment>;
+  });
+}
+
 export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
   const {
+    profile,
     documents,
     drafts,
     addDocumentRecord,
     logActivity,
     incrementAiUsage,
     saveDraftRecord,
+    updateDraftRecord,
+    deleteDraftRecord,
   } = useAuth();
 
   const [leftTab, setLeftTab] = useState<'create' | 'load'>('create');
@@ -162,6 +202,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [sourceDocId, setSourceDocId] = useState('');
+  const [activeDraftId, setActiveDraftId] = useState<string>('');
 
   const [documentContent, setDocumentContent] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('split');
@@ -172,6 +213,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
 
   const [generating, setGenerating] = useState(false);
   const [aiEditing, setAiEditing] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [savingLibrary, setSavingLibrary] = useState(false);
   const [loadingUpload, setLoadingUpload] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<EditorExportFormat | null>(null);
@@ -225,9 +267,18 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
     if (!docItem) return;
     loadedInitialDocRef.current = initialDocId;
     setSourceDocId(docItem.id);
-    setTitle(docItem.name.replace(/\.[^.]+$/, ''));
-    setDocumentContent(docItem.extractedText || docItem.previewSnippet || '');
+    setActiveDraftId('');
     setLeftTab('load');
+    const text = (docItem.extractedText || '').trim();
+    if (!text) {
+      setTitle(docItem.name.replace(/\.[^.]+$/, ''));
+      setDocumentContent('');
+      setStatus(null);
+      setError(`"${docItem.name}" has no selectable text to edit. Upload a text-based PDF, DOCX, TXT, MD, or paste text directly.`);
+      return;
+    }
+    setTitle(docItem.name.replace(/\.[^.]+$/, ''));
+    setDocumentContent(docItem.extractedText);
     setStatus(`Loaded "${docItem.name}" into the document editor.`);
     setError(null);
   }, [initialDocId, documents]);
@@ -244,20 +295,34 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
     return () => window.removeEventListener('mousedown', onPointerDown);
   }, [showAllFormatsMenu]);
 
+  const handleStartBlank = () => {
+    setError(null);
+    setActiveDraftId('');
+    setSourceDocId('');
+    setTitle('Untitled Document');
+    updateContentWithHistory('# Untitled Document\n\nStart writing or insert a table above.');
+    if (viewMode === 'preview') setViewMode('split');
+    setStatus('Started a new blank document.');
+  };
+
   const insertFormatting = (mode: 'h1' | 'h2' | 'bold' | 'italic' | 'bullet' | 'numbered' | 'table' | 'hr') => {
+    if (viewMode === 'preview') {
+      setViewMode('split');
+    }
     const el = editorRef.current;
     const current = documentContent;
     const start = el ? el.selectionStart : current.length;
     const end = el ? el.selectionEnd : current.length;
     const selected = current.slice(start, end);
+    const needsLeadingNewline = start > 0 && current[start - 1] !== '\n';
 
     let replacement = '';
     switch (mode) {
       case 'h1':
-        replacement = `# ${selected || 'Document Title'}`;
+        replacement = `${needsLeadingNewline ? '\n' : ''}# ${selected || 'Document Title'}`;
         break;
       case 'h2':
-        replacement = `## ${selected || 'Section Heading'}`;
+        replacement = `${needsLeadingNewline ? '\n' : ''}## ${selected || 'Section Heading'}`;
         break;
       case 'bold':
         replacement = `**${selected || 'bold text'}**`;
@@ -266,27 +331,30 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         replacement = `*${selected || 'italic text'}*`;
         break;
       case 'bullet':
-        replacement = selected
-          ? selected
-              .split('\n')
-              .map((l) => (l.trim() ? `- ${l.replace(/^[-*]\s+/, '')}` : l))
-              .join('\n')
-          : '- Bullet point';
+        replacement = `${needsLeadingNewline ? '\n' : ''}${
+          selected
+            ? selected
+                .split('\n')
+                .map((l) => (l.trim() ? `- ${l.replace(/^[-*]\s+/, '')}` : l))
+                .join('\n')
+            : '- Bullet point'
+        }`;
         break;
       case 'numbered':
-        replacement = selected
-          ? selected
-              .split('\n')
-              .map((l, idx) => (l.trim() ? `${idx + 1}. ${l.replace(/^\d+\.\s+/, '')}` : l))
-              .join('\n')
-          : '1. First item\n2. Second item';
+        replacement = `${needsLeadingNewline ? '\n' : ''}${
+          selected
+            ? selected
+                .split('\n')
+                .map((l, idx) => (l.trim() ? `${idx + 1}. ${l.replace(/^\d+\.\s+/, '')}` : l))
+                .join('\n')
+            : '1. First item\n2. Second item'
+        }`;
         break;
       case 'table':
-        replacement =
-          '\n| Description | Qty | Rate | Amount |\n| --- | --- | --- | --- |\n| Service Item 1 | 1 | 10,000.00 | 10,000.00 |\n| GST (18%) | - | - | 1,800.00 |\n| **Total** | | | **11,800.00** |\n';
+        replacement = `${needsLeadingNewline ? '\n\n' : '\n'}| Description | Qty | Rate | Amount |\n| --- | --- | --- | --- |\n| Service Item 1 | 1 | 10,000.00 | 10,000.00 |\n| GST (18%) | - | - | 1,800.00 |\n| **Total** | | | **11,800.00** |\n`;
         break;
       case 'hr':
-        replacement = '\n---\n';
+        replacement = `${needsLeadingNewline ? '\n\n' : '\n'}---\n`;
         break;
     }
 
@@ -304,14 +372,15 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
     setError(null);
     setStatus(null);
     setSourceDocId(docId);
+    setActiveDraftId('');
     const docItem = documents.find((d) => d.id === docId);
     if (!docItem) return;
-    const text = docItem.extractedText || docItem.previewSnippet || '';
-    if (!text.trim()) {
-      setError(`"${docItem.name}" has no extracted text to edit.`);
+    const text = (docItem.extractedText || '').trim();
+    if (!text) {
+      setError(`"${docItem.name}" has no selectable extracted text to edit.`);
       return;
     }
-    updateContentWithHistory(text);
+    updateContentWithHistory(docItem.extractedText);
     setTitle(docItem.name.replace(/\.[^.]+$/, ''));
     setStatus(`Loaded "${docItem.name}" into editor.`);
   };
@@ -323,15 +392,16 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
     setError(null);
     setStatus(null);
     try {
-      const extracted = await extractFileFast(file);
+      const extracted = await extractAnyTextDocument(file);
       if (!extracted.extractedText.trim()) {
         throw new Error(`No readable text could be extracted from "${file.name}".`);
       }
+      setActiveDraftId('');
       updateContentWithHistory(extracted.extractedText);
       setTitle(file.name.replace(/\.[^.]+$/, ''));
       setStatus(`Imported "${file.name}" (${extracted.pageCount} page${extracted.pageCount > 1 ? 's' : ''}) into editor.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to import file into editor.');
+      setError(formatAppError(err, 'Unable to import file into editor.'));
     } finally {
       setLoadingUpload(false);
       if (directUploadRef.current) directUploadRef.current.value = '';
@@ -356,6 +426,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         prompt: prompt.trim(),
         sourceText: refDoc?.extractedText || '',
       });
+      setActiveDraftId('');
       setTitle(res.title);
       updateContentWithHistory(res.content);
       setStatus(`Generated "${res.title}" with Gemini AI. Edit freely or download in any format.`);
@@ -368,7 +439,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         'AI Document Creator (Beta)',
       ).catch(() => undefined);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Document generation failed.');
+      setError(formatAppError(err, 'Document generation failed.'));
     } finally {
       setGenerating(false);
     }
@@ -406,7 +477,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         instruction.slice(0, 180),
       ).catch(() => undefined);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'AI edit failed. Please try again.');
+      setError(formatAppError(err, 'AI edit failed. Please try again.'));
     } finally {
       setAiEditing(false);
     }
@@ -414,26 +485,55 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
 
   const handleCopy = async () => {
     if (!documentContent.trim()) return;
-    await navigator.clipboard.writeText(documentContent);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(documentContent);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError('Clipboard access was blocked by your browser.');
+    }
   };
 
   const handleSaveDraft = async () => {
     if (!documentContent.trim()) return;
+    setSavingDraft(true);
     setError(null);
     try {
       const cleanTitle = (title.trim() || `${templateType} Draft`).slice(0, 200);
-      await saveDraftRecord({
-        kind: 'draft',
-        title: cleanTitle,
-        category: templateType.slice(0, 80),
-        sourceDocumentId: sourceDocId,
-        content: documentContent.slice(0, 380000),
-      });
-      setStatus(`Saved "${cleanTitle}" to Saved Drafts.`);
+      const exists = activeDraftId && savedDrafts.some((d) => d.id === activeDraftId);
+      if (exists) {
+        await updateDraftRecord(activeDraftId, {
+          title: cleanTitle,
+          category: templateType.slice(0, 80),
+          content: documentContent.slice(0, 380000),
+        });
+        setStatus(`Updated draft "${cleanTitle}".`);
+      } else {
+        const createdId = await saveDraftRecord({
+          kind: 'draft',
+          title: cleanTitle,
+          category: templateType.slice(0, 80),
+          sourceDocumentId: sourceDocId,
+          content: documentContent.slice(0, 380000),
+        });
+        setActiveDraftId(createdId);
+        setStatus(`Saved "${cleanTitle}" to Saved Drafts.`);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save draft.');
+      setError(formatAppError(err, 'Failed to save draft.'));
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleDeleteSavedDraft = async (draftId: string, draftTitle: string) => {
+    setError(null);
+    try {
+      await deleteDraftRecord(draftId);
+      if (activeDraftId === draftId) setActiveDraftId('');
+      setStatus(`Deleted draft "${draftTitle}".`);
+    } catch (err) {
+      setError(formatAppError(err, 'Failed to delete draft.'));
     }
   };
 
@@ -447,6 +547,17 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
       const docTitle = (title.trim() || `${templateType} Document`).slice(0, 240);
       const fileName = docTitle.toLowerCase().endsWith('.txt') ? docTitle : `${docTitle}.txt`;
       const sizeBytes = new Blob([documentContent]).size;
+
+      if (profile) {
+        const currentPlan = PLAN_CONFIGS[profile.plan] ?? PLAN_CONFIGS.free;
+        const limit = profile.storageLimitBytes || currentPlan.storageLimitBytes;
+        if (profile.storageUsedBytes + sizeBytes > limit) {
+          throw new Error(
+            `Storage quota exceeded (${formatBytes(profile.storageUsedBytes)} / ${formatBytes(limit)}). Free space or switch plan in Settings.`,
+          );
+        }
+      }
+
       const docId = createSafeId('doc');
       const snippetBase = plain.replace(/\s+/g, ' ').trim();
       const previewSnippet =
@@ -479,7 +590,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
 
       setStatus(`Saved "${fileName}" to your Document Library.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save document to library.');
+      setError(formatAppError(err, 'Could not save document to library.'));
     } finally {
       setSavingLibrary(false);
     }
@@ -727,12 +838,12 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
             <div className="space-y-4">
               <div className="space-y-2">
                 <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400">
-                  Import Local File into Editor (PDF, DOCX, TXT, Image OCR)
+                  Import Local File into Editor (PDF, DOCX, TXT, MD, HTML, Image OCR)
                 </label>
                 <input
                   ref={directUploadRef}
                   type="file"
-                  accept={UNIVERSAL_FILE_INPUT_ACCEPT}
+                  accept={EXTRA_TEXT_INPUT_ACCEPT}
                   onChange={(e) => void handleDirectFileIntoEditor(e.target.files)}
                   className="hidden"
                 />
@@ -784,10 +895,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
 
               <button
                 type="button"
-                onClick={() => {
-                  updateContentWithHistory('# Untitled Document\n\nStart writing or insert a table above.');
-                  if (!title.trim()) setTitle('Untitled Document');
-                }}
+                onClick={handleStartBlank}
                 className="w-full py-2 px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[#111827] dark:text-white cursor-pointer"
               >
                 Start Blank Document
@@ -800,22 +908,41 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">
                 Recent Saved Drafts ({savedDrafts.length})
               </p>
-              <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
-                {savedDrafts.slice(0, 8).map((d) => (
-                  <button
+              <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                {savedDrafts.slice(0, 10).map((d) => (
+                  <div
                     key={d.id}
-                    type="button"
-                    onClick={() => {
-                      setTitle(d.title);
-                      if (TEMPLATES.includes(d.category)) setTemplateType(d.category);
-                      updateContentWithHistory(d.content);
-                      setStatus(`Loaded draft "${d.title}".`);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 text-left px-3 py-1.5 text-xs rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-[#111827] dark:text-slate-200 cursor-pointer"
+                    className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1 ${
+                      activeDraftId === d.id
+                        ? 'bg-[#2563EB]/10 text-[#2563EB] dark:text-[#60A5FA]'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-[#111827] dark:text-slate-200'
+                    }`}
                   >
-                    <span className="truncate">{d.title}</span>
-                    <span className="text-[10px] text-[#64748B] shrink-0">{d.category}</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setActiveDraftId(d.id);
+                        setTitle(d.title);
+                        if (TEMPLATES.includes(d.category)) setTemplateType(d.category);
+                        updateContentWithHistory(d.content);
+                        setStatus(`Loaded draft "${d.title}".`);
+                      }}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left px-1 py-0.5 text-xs cursor-pointer"
+                    >
+                      <span className="truncate">{d.title}</span>
+                      <span className="text-[10px] text-[#64748B] shrink-0">{d.category}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteSavedDraft(d.id, d.title)}
+                      title={`Delete draft ${d.title}`}
+                      aria-label={`Delete draft ${d.title}`}
+                      className="p-1 rounded text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>
@@ -843,8 +970,18 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={handleStartBlank}
+                title="Start a blank document"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <FilePlus2 className="w-3.5 h-3.5 text-[#2563EB]" />
+                <span>New Blank</span>
+              </button>
+
+              <button
+                type="button"
                 disabled={!documentContent.trim()}
-                onClick={handleCopy}
+                onClick={() => void handleCopy()}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
@@ -853,12 +990,12 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
 
               <button
                 type="button"
-                disabled={!documentContent.trim()}
-                onClick={handleSaveDraft}
+                disabled={!documentContent.trim() || savingDraft}
+                onClick={() => void handleSaveDraft()}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>Save Draft</span>
+                <span>{savingDraft ? 'Saving...' : activeDraftId ? 'Update Draft' : 'Save Draft'}</span>
               </button>
 
               <button
@@ -1223,7 +1360,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                             key={idx}
                             className="font-display text-lg font-bold text-[#111827] dark:text-white pt-2"
                           >
-                            {block.text}
+                            {renderInlineMarkdownJsx(block.text)}
                           </h1>
                         );
                       }
@@ -1233,7 +1370,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                             key={idx}
                             className="font-display text-base font-bold text-[#111827] dark:text-white pt-1.5"
                           >
-                            {block.text}
+                            {renderInlineMarkdownJsx(block.text)}
                           </h2>
                         );
                       }
@@ -1243,7 +1380,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                             key={idx}
                             className="font-display text-sm font-semibold text-[#111827] dark:text-white pt-1"
                           >
-                            {block.text}
+                            {renderInlineMarkdownJsx(block.text)}
                           </h3>
                         );
                       }
@@ -1251,7 +1388,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                         return (
                           <div key={idx} className="flex items-start gap-2 pl-2">
                             <span className="text-[#2563EB] font-bold">•</span>
-                            <span>{block.text}</span>
+                            <span>{renderInlineMarkdownJsx(block.text)}</span>
                           </div>
                         );
                       }
@@ -1261,7 +1398,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                             <span className="font-semibold text-[#2563EB] tabular-nums">
                               {block.num || '1.'}
                             </span>
-                            <span>{block.text}</span>
+                            <span>{renderInlineMarkdownJsx(block.text)}</span>
                           </div>
                         );
                       }
@@ -1276,7 +1413,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                                       key={cIdx}
                                       className="px-3 py-2 text-left font-semibold border-r last:border-r-0 border-blue-500/50"
                                     >
-                                      {h}
+                                      {renderInlineMarkdownJsx(h)}
                                     </th>
                                   ))}
                                 </tr>
@@ -1292,7 +1429,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                                         key={cIdx}
                                         className="px-3 py-2 border-r last:border-r-0 border-slate-200 dark:border-slate-800 tabular-nums"
                                       >
-                                        {cell}
+                                        {renderInlineMarkdownJsx(cell)}
                                       </td>
                                     ))}
                                   </tr>
@@ -1304,7 +1441,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                       }
                       return (
                         <p key={idx} className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
-                          {block.text}
+                          {renderInlineMarkdownJsx(block.text)}
                         </p>
                       );
                     })}

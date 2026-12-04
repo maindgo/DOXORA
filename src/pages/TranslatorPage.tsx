@@ -25,9 +25,12 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { apiPostJson, triggerBlobDownload } from '../lib/apiClient';
 import {
-  extractFileFast,
+  EXTRA_TEXT_INPUT_ACCEPT,
+  extractAnyTextDocument,
+  formatAppError,
+} from '../lib/appErrors';
+import {
   isImageOrScreenshotFile,
-  UNIVERSAL_FILE_INPUT_ACCEPT,
 } from '../lib/fastUpload';
 import {
   buildTranslatedBilingualCsv,
@@ -276,7 +279,7 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
 
     setReadingFile(true);
     try {
-      const res = await extractFileFast(file, { renderPdfThumb: false });
+      const res = await extractAnyTextDocument(file);
       const extracted = res.extractedText || '';
       let imgPayload: { base64: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' } | null = null;
       if (isImageOrScreenshotFile(file)) {
@@ -298,7 +301,7 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
         setNotice(`Loaded "${file.name}", but no readable text was detected. You can paste text manually below.`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : `Unable to read "${file.name}".`);
+      setError(formatAppError(err, `Unable to read "${file.name}".`));
     } finally {
       setReadingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -445,16 +448,21 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
 
   const handleSaveTranslation = async (lang: string, text: string) => {
     if (!text) return;
-    await saveDraftRecord({
-      kind: 'translation',
-      title: `${sourceName || 'Document'} (${lang})`.slice(0, 200),
-      category: lang,
-      sourceDocumentId: selectedDocId || '',
-      content: text.slice(0, 380000),
-    });
-    setSavedLang(lang);
-    setTimeout(() => setSavedLang((prev) => (prev === lang ? null : prev)), 2000);
-    setNotice(`Saved ${lang} translation while keeping your original document untouched.`);
+    setError(null);
+    try {
+      await saveDraftRecord({
+        kind: 'translation',
+        title: `${sourceName || 'Document'} (${lang})`.slice(0, 200),
+        category: lang,
+        sourceDocumentId: selectedDocId || '',
+        content: text.slice(0, 380000),
+      });
+      setSavedLang(lang);
+      setTimeout(() => setSavedLang((prev) => (prev === lang ? null : prev)), 2000);
+      setNotice(`Saved ${lang} translation while keeping your original document untouched.`);
+    } catch (err) {
+      setError(formatAppError(err, `Failed to save ${lang} translation.`));
+    }
   };
 
   const handleDownloadFormat = async (
@@ -781,7 +789,7 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept={UNIVERSAL_FILE_INPUT_ACCEPT}
+                accept={EXTRA_TEXT_INPUT_ACCEPT}
                 onChange={(e) => void handleFileUpload(e.target.files)}
                 className="hidden"
               />

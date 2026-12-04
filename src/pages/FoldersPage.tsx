@@ -19,6 +19,7 @@ import { PdfFirstPagePreview } from '../components/PdfFirstPagePreview';
 import { QuickUploadButton } from '../components/QuickUploadButton';
 import { useAuth } from '../context/AuthContext';
 import { triggerBlobDownload } from '../lib/apiClient';
+import { formatAppError } from '../lib/appErrors';
 import {
   getCachedPdfThumbnailsMap,
   type CachedPdfThumbnail,
@@ -86,6 +87,7 @@ export function FoldersPage({
   const [addDocId, setAddDocId] = useState('');
   const [folderUploadMsg, setFolderUploadMsg] = useState<string | null>(null);
   const [folderUploadErr, setFolderUploadErr] = useState<string | null>(null);
+  const [actionErr, setActionErr] = useState<string | null>(null);
 
   const [previewDoc, setPreviewDoc] = useState<DocumentRecord | null>(null);
   const [showExtractedText, setShowExtractedText] = useState(false);
@@ -158,9 +160,12 @@ export function FoldersPage({
     e.preventDefault();
     if (!folderName.trim()) return;
     setCreating(true);
+    setActionErr(null);
     try {
       await createFolderRecord(folderName.trim(), folderColor);
       setFolderName('');
+    } catch (err) {
+      setActionErr(formatAppError(err, 'Unable to create folder.'));
     } finally {
       setCreating(false);
     }
@@ -169,11 +174,17 @@ export function FoldersPage({
   const handleConfirmDeleteFolder = async () => {
     if (!deleteFolder) return;
     const deletedId = deleteFolder.id;
-    await deleteFolderRecord(deletedId);
-    if (selection.kind === 'folder' && selection.folderId === deletedId) {
-      setSelection({ kind: 'none' });
+    setActionErr(null);
+    try {
+      await deleteFolderRecord(deletedId);
+      if (selection.kind === 'folder' && selection.folderId === deletedId) {
+        setSelection({ kind: 'none' });
+      }
+      setDeleteFolder(null);
+    } catch (err) {
+      setActionErr(formatAppError(err, 'Unable to delete folder.'));
+      setDeleteFolder(null);
     }
-    setDeleteFolder(null);
   };
 
   const handleDownloadDocument = (docItem: DocumentRecord) => {
@@ -197,8 +208,35 @@ export function FoldersPage({
 
   const handleAddExistingDocToFolder = async () => {
     if (!selectedFolder || !addDocId) return;
-    await updateDocumentRecord(addDocId, { folderId: selectedFolder.id });
-    setAddDocId('');
+    setFolderUploadErr(null);
+    try {
+      await updateDocumentRecord(addDocId, { folderId: selectedFolder.id });
+      setAddDocId('');
+    } catch (err) {
+      setFolderUploadErr(formatAppError(err, 'Unable to add document to folder.'));
+    }
+  };
+
+  const handleSafeUpdateDoc = async (
+    docId: string,
+    updates: Parameters<typeof updateDocumentRecord>[1],
+    fallbackMsg: string,
+  ) => {
+    setActionErr(null);
+    try {
+      await updateDocumentRecord(docId, updates);
+    } catch (err) {
+      setActionErr(formatAppError(err, fallbackMsg));
+    }
+  };
+
+  const handleSafeDeleteDraft = async (draftId: string) => {
+    setActionErr(null);
+    try {
+      await deleteDraftRecord(draftId);
+    } catch (err) {
+      setActionErr(formatAppError(err, 'Unable to delete saved item.'));
+    }
   };
 
   const renderDocRow = (docItem: DocumentRecord, allowRemoveFromFolder: boolean) => {
@@ -212,7 +250,11 @@ export function FoldersPage({
           <button
             type="button"
             onClick={() =>
-              void updateDocumentRecord(docItem.id, { isFavorite: !docItem.isFavorite })
+              void handleSafeUpdateDoc(
+                docItem.id,
+                { isFavorite: !docItem.isFavorite },
+                'Unable to update favorite status.',
+              )
             }
             aria-label={docItem.isFavorite ? 'Remove favorite' : 'Add favorite'}
             className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
@@ -292,7 +334,13 @@ export function FoldersPage({
           {allowRemoveFromFolder && (
             <button
               type="button"
-              onClick={() => void updateDocumentRecord(docItem.id, { folderId: '' })}
+              onClick={() =>
+                void handleSafeUpdateDoc(
+                  docItem.id,
+                  { folderId: '' },
+                  'Unable to remove document from folder.',
+                )
+              }
               title="Remove from this folder"
               aria-label="Remove from this folder"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -308,6 +356,15 @@ export function FoldersPage({
 
   return (
     <div className="space-y-8">
+      {actionErr && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-700 dark:text-red-300"
+        >
+          {actionErr}
+        </div>
+      )}
+
       {/* Create Folder Bar */}
       <form
         onSubmit={handleCreateFolder}
@@ -751,7 +808,7 @@ export function FoldersPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteDraftRecord(item.id)}
+                    onClick={() => void handleSafeDeleteDraft(item.id)}
                     aria-label="Delete saved item"
                     className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 cursor-pointer"
                   >

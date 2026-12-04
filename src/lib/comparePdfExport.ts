@@ -100,10 +100,308 @@ function wrapTextToWidth(text: string, font: PDFFont, fontSize: number, maxWidth
   return lines.length > 0 ? lines : [' '];
 }
 
+const MAPPED_UNICODE_SYMBOLS_REGEX =
+  /[\u00A0\u2018\u2019\u201A\u2032\u201C\u201D\u201E\u2033\u2013\u2014\u2212\u2022\u25E6\u25AA\u25AB\u25CF\u2026\u2194\u2192\u2190\u20B9\u20AC\u00A3\u00A5\u2264\u2265\u2260\u2713\u2714\u2715\u2717]/g;
+
+function hasUnmappableComparisonChars(text: string): boolean {
+  const cleaned = (text || '').replace(MAPPED_UNICODE_SYMBOLS_REGEX, '');
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const code = cleaned.charCodeAt(i);
+    if (code === 0x0a || code === 0x0d || code === 0x09) continue;
+    if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff)) continue;
+    return true;
+  }
+  return false;
+}
+
+function wrapComparisonCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string[] {
+  const clean = (text || '').trimEnd();
+  if (!clean) return [' '];
+  const words = clean.split(' ');
+  const out: string[] = [];
+  let current = '';
+
+  for (const w of words) {
+    const cand = current ? `${current} ${w}` : w;
+    if (ctx.measureText(cand).width <= maxWidth) {
+      current = cand;
+    } else {
+      if (current) {
+        out.push(current);
+        current = '';
+      }
+      if (ctx.measureText(w).width <= maxWidth) {
+        current = w;
+      } else {
+        let chunk = '';
+        for (let i = 0; i < w.length; i += 1) {
+          const next = chunk + w[i];
+          if (ctx.measureText(next).width <= maxWidth || chunk.length === 0) {
+            chunk = next;
+          } else {
+            out.push(chunk);
+            chunk = w[i];
+          }
+        }
+        if (chunk) current = chunk;
+      }
+    }
+  }
+  if (current) out.push(current);
+  return out.length > 0 ? out : [' '];
+}
+
+async function generateUnicodeComparisonPdfBytes(
+  params: ComparisonPdfExportParams,
+): Promise<Uint8Array> {
+  const { leftLabel, rightLabel, result, changesOnly } = params;
+  const PAGE_W = 595.28;
+  const PAGE_H = 841.89;
+  const SCALE = 2;
+  const CANVAS_W = Math.round(PAGE_W * SCALE);
+  const CANVAS_H = Math.round(PAGE_H * SCALE);
+  const MARGIN_X = 36 * SCALE;
+  const CONTENT_W = CANVAS_W - MARGIN_X * 2;
+  const COL_LA_W = 36 * SCALE;
+  const COL_LB_W = 36 * SCALE;
+  const COL_STATUS_W = 56 * SCALE;
+  const COL_TEXT_X = MARGIN_X + COL_LA_W + COL_LB_W + COL_STATUS_W + 8 * SCALE;
+  const COL_TEXT_W = CONTENT_W - (COL_LA_W + COL_LB_W + COL_STATUS_W + 14 * SCALE);
+  const BOTTOM_Y = CANVAS_H - 46 * SCALE;
+  const BODY_PX = 8.4 * SCALE;
+  const LINE_H = 12 * SCALE;
+  const FONT_FAMILY = '"Noto Sans", "Nirmala UI", "Segoe UI", system-ui, sans-serif';
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(toWinAnsiSafe(`DOXORA Comparison - ${leftLabel} vs ${rightLabel}`));
+  pdfDoc.setCreator('DOXORA Document Comparison');
+
+  const canvases: HTMLCanvasElement[] = [];
+
+  const drawHeader = (ctx: CanvasRenderingContext2D, y: number): number => {
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(MARGIN_X, y, CONTENT_W, 20 * SCALE);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 0.75 * SCALE;
+    ctx.strokeRect(MARGIN_X, y, CONTENT_W, 20 * SCALE);
+
+    ctx.font = `bold ${7.5 * SCALE}px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#334155';
+    ctx.fillText('Line A', MARGIN_X + 4 * SCALE, y + 13 * SCALE);
+    ctx.fillText('Line B', MARGIN_X + COL_LA_W + 4 * SCALE, y + 13 * SCALE);
+    ctx.fillText('Type', MARGIN_X + COL_LA_W + COL_LB_W + 4 * SCALE, y + 13 * SCALE);
+    ctx.fillText('Line-by-Line Content', COL_TEXT_X, y + 13 * SCALE);
+    return y + 20 * SCALE;
+  };
+
+  const createPage = (isFirst: boolean) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = CANVAS_W;
+    canvas.height = CANVAS_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Unable to initialize canvas for comparison PDF export.');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    canvases.push(canvas);
+
+    if (!isFirst) {
+      return { ctx, y: drawHeader(ctx, 38 * SCALE) };
+    }
+
+    let y = 36 * SCALE;
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(MARGIN_X, y, CONTENT_W, 50 * SCALE);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `bold ${11.5 * SCALE}px ${FONT_FAMILY}`;
+    ctx.fillText('DOXORA  |  DOCUMENT COMPARISON REPORT', MARGIN_X + 14 * SCALE, y + 21 * SCALE);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = `${8.5 * SCALE}px ${FONT_FAMILY}`;
+    ctx.fillText(
+      `Generated ${new Date().toLocaleString()}  ·  ${changesOnly ? 'CHANGES ONLY' : 'FULL COMPARISON'}`,
+      MARGIN_X + 14 * SCALE,
+      y + 38 * SCALE,
+    );
+    y += 58 * SCALE;
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(MARGIN_X, y, CONTENT_W, 38 * SCALE);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 0.75 * SCALE;
+    ctx.strokeRect(MARGIN_X, y, CONTENT_W, 38 * SCALE);
+
+    ctx.font = `bold ${8.2 * SCALE}px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#0F172A';
+    ctx.fillText(`A: ${leftLabel}`.slice(0, 44), MARGIN_X + 10 * SCALE, y + 16 * SCALE);
+    ctx.fillText(`B: ${rightLabel}`.slice(0, 44), MARGIN_X + CONTENT_W / 2 + 8 * SCALE, y + 16 * SCALE);
+    ctx.font = `${7.8 * SCALE}px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#475569';
+    ctx.fillText(
+      `Match: ${result.similarityPct}%   |   Modified: ~${result.modifiedLines}   |   Added: +${result.pureAddedLines}   |   Removed: -${result.pureRemovedLines}   |   Unchanged: ${result.unchangedLines}`,
+      MARGIN_X + 10 * SCALE,
+      y + 31 * SCALE,
+    );
+    y += 48 * SCALE;
+
+    return { ctx, y: drawHeader(ctx, y) };
+  };
+
+  let { ctx: activeCtx, y: cursorY } = createPage(true);
+
+  const ensureSpace = (needed: number) => {
+    if (cursorY + needed > BOTTOM_Y) {
+      const next = createPage(false);
+      activeCtx = next.ctx;
+      cursorY = next.y;
+    }
+  };
+
+  const rows: SideBySideDiffRow[] = (
+    changesOnly ? result.sideBySideRows.filter((r) => r.rowType !== 'unchanged') : result.sideBySideRows
+  ).slice(0, MAX_PDF_EXPORT_ROWS);
+
+  if (rows.length === 0) {
+    ensureSpace(30 * SCALE);
+    activeCtx.fillStyle = '#ECFDF5';
+    activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, 30 * SCALE);
+    activeCtx.font = `bold ${9.5 * SCALE}px ${FONT_FAMILY}`;
+    activeCtx.fillStyle = '#065F46';
+    activeCtx.fillText('No differences found between Document A and Document B.', MARGIN_X + 12 * SCALE, cursorY + 19 * SCALE);
+  } else {
+    for (const row of rows) {
+      activeCtx.font = `${BODY_PX}px ${FONT_FAMILY}`;
+      const styledLines: Array<{ text: string; color: string }> = [];
+      if (row.rowType === 'modified') {
+        wrapComparisonCanvasText(activeCtx, `- ${row.leftText}`, COL_TEXT_W).forEach((l) =>
+          styledLines.push({ text: l, color: '#B91C1C' }),
+        );
+        wrapComparisonCanvasText(activeCtx, `+ ${row.rightText}`, COL_TEXT_W).forEach((l) =>
+          styledLines.push({ text: l, color: '#15803D' }),
+        );
+      } else if (row.rowType === 'removed') {
+        wrapComparisonCanvasText(activeCtx, `- ${row.leftText}`, COL_TEXT_W).forEach((l) =>
+          styledLines.push({ text: l, color: '#B91C1C' }),
+        );
+      } else if (row.rowType === 'added') {
+        wrapComparisonCanvasText(activeCtx, `+ ${row.rightText}`, COL_TEXT_W).forEach((l) =>
+          styledLines.push({ text: l, color: '#15803D' }),
+        );
+      } else {
+        wrapComparisonCanvasText(activeCtx, row.leftText || ' ', COL_TEXT_W).forEach((l) =>
+          styledLines.push({ text: l, color: '#334155' }),
+        );
+      }
+
+      const rowH = Math.max(17 * SCALE, styledLines.length * LINE_H + 6 * SCALE);
+      ensureSpace(rowH);
+
+      activeCtx.fillStyle =
+        row.rowType === 'modified'
+          ? '#FFFBEB'
+          : row.rowType === 'removed'
+            ? '#FEF2F2'
+            : row.rowType === 'added'
+              ? '#ECFDF5'
+              : '#FFFFFF';
+      activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+      activeCtx.strokeStyle = '#E2E8F0';
+      activeCtx.lineWidth = 0.5 * SCALE;
+      activeCtx.strokeRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+
+      const textTopY = cursorY + 11.5 * SCALE;
+      activeCtx.font = `${7.5 * SCALE}px ${FONT_FAMILY}`;
+      activeCtx.fillStyle = '#64748B';
+      activeCtx.fillText(row.leftLineNum ? String(row.leftLineNum) : '-', MARGIN_X + 5 * SCALE, textTopY);
+      activeCtx.fillText(
+        row.rightLineNum ? String(row.rightLineNum) : '-',
+        MARGIN_X + COL_LA_W + 5 * SCALE,
+        textTopY,
+      );
+
+      activeCtx.font = `bold ${7.2 * SCALE}px ${FONT_FAMILY}`;
+      activeCtx.fillStyle =
+        row.rowType === 'modified'
+          ? '#B45309'
+          : row.rowType === 'added'
+            ? '#15803D'
+            : row.rowType === 'removed'
+              ? '#B91C1C'
+              : '#64748B';
+      activeCtx.fillText(
+        row.rowType === 'modified'
+          ? '[~] MOD'
+          : row.rowType === 'added'
+            ? '[+] ADD'
+            : row.rowType === 'removed'
+              ? '[-] DEL'
+              : '[ ] SAME',
+        MARGIN_X + COL_LA_W + COL_LB_W + 4 * SCALE,
+        textTopY,
+      );
+
+      activeCtx.font = `${BODY_PX}px ${FONT_FAMILY}`;
+      styledLines.forEach((lineObj, lIdx) => {
+        activeCtx.fillStyle = lineObj.color;
+        activeCtx.fillText(lineObj.text, COL_TEXT_X, textTopY + lIdx * LINE_H);
+      });
+
+      cursorY += rowH;
+    }
+  }
+
+  const totalPages = canvases.length;
+  canvases.forEach((c, idx) => {
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 0.5 * SCALE;
+      ctx.beginPath();
+      ctx.moveTo(MARGIN_X, CANVAS_H - 30 * SCALE);
+      ctx.lineTo(CANVAS_W - MARGIN_X, CANVAS_H - 30 * SCALE);
+      ctx.stroke();
+
+      ctx.font = `${7.2 * SCALE}px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#64748B';
+      ctx.fillText(`DOXORA Comparison | ${leftLabel} vs ${rightLabel}`.slice(0, 72), MARGIN_X, CANVAS_H - 16 * SCALE);
+      const numLabel = `Page ${idx + 1} of ${totalPages}`;
+      const numW = ctx.measureText(numLabel).width;
+      ctx.fillText(numLabel, CANVAS_W - MARGIN_X - numW, CANVAS_H - 16 * SCALE);
+    }
+  });
+
+  for (const c of canvases) {
+    const url = c.toDataURL('image/png');
+    const base64 = url.split(',')[1] || '';
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    const png = await pdfDoc.embedPng(bytes);
+    const page = pdfDoc.addPage([PAGE_W, PAGE_H]);
+    page.drawImage(png, { x: 0, y: 0, width: PAGE_W, height: PAGE_H });
+  }
+
+  return pdfDoc.save();
+}
+
 export async function generateComparisonPdfBytes(
   params: ComparisonPdfExportParams,
 ): Promise<Uint8Array> {
   const { leftLabel, rightLabel, result, options, changesOnly } = params;
+
+  const sampleText = [
+    leftLabel,
+    rightLabel,
+    ...result.sideBySideRows
+      .slice(0, 400)
+      .map((r) => `${r.leftText}\n${r.rightText}`),
+  ].join('\n');
+  if (hasUnmappableComparisonChars(sampleText) && typeof document !== 'undefined') {
+    return generateUnicodeComparisonPdfBytes(params);
+  }
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(toWinAnsiSafe(`DOXORA Comparison - ${leftLabel} vs ${rightLabel}`));

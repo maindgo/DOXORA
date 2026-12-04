@@ -75,6 +75,9 @@ export function countWords(text: string): number {
   return trimmed.split(/\s+/).length;
 }
 
+const ABBREV_PROTECT_REGEX =
+  /\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|No|Vs|vs|Pvt|Ltd|Inc|Co|Corp|Rs|Jan|Feb|Mar|Apr|Aug|Sept|Oct|Nov|Dec|e\.g|i\.e|etc)\./g;
+
 export function normalizeComparableText(raw: string, smartPdfSentenceSplit: boolean): string {
   const base = (raw || '')
     .replace(/\u0000/g, '')
@@ -101,13 +104,16 @@ export function normalizeComparableText(raw: string, smartPdfSentenceSplit: bool
 
       for (const segment of bulletSplit) {
         if (segment.length > 140) {
+          // Protect common abbreviations (Dr., Pvt., Ltd., No., Rs., etc.) before sentence splitting
+          const protectedSeg = segment.replace(ABBREV_PROTECT_REGEX, '$1\uFFF0');
           // Break at sentence ends or numbered clauses (e.g. " 2.1 Payment Terms")
-          const sentences = segment.split(
+          const sentences = protectedSeg.split(
             /(?<=[.!?])\s+(?=[A-Z0-9[(])|\s+(?=\d{1,2}\.\d{0,2}\s+[A-Z])/g,
           );
           for (const s of sentences) {
-            if (s.trim()) {
-              wrapped.push(s.trimEnd());
+            const restored = s.replace(/\uFFF0/g, '.');
+            if (restored.trim()) {
+              wrapped.push(restored.trimEnd());
             }
           }
         } else {

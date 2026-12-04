@@ -22,7 +22,14 @@ export interface EditorExportInput {
   content: string;
 }
 
-type MarkdownBlock =
+export interface InlineSegment {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+}
+
+export type MarkdownBlock =
   | { type: 'h1' | 'h2' | 'h3'; text: string }
   | { type: 'hr' }
   | { type: 'bullet' | 'numbered'; text: string; num?: string }
@@ -40,16 +47,49 @@ function splitTableRow(line: string): string[] {
   return trimmed.split('|').map((cell) => cell.trim());
 }
 
-function stripInlineMarkdown(text: string): string {
+export function stripInlineMarkdown(text: string): string {
   return text
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/__(.+?)__/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
-    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|[.,;:!?]|$)/g, '$1$2');
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,;:!?)]|$)/g, '$1$2');
 }
 
-export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
-  const lines = markdown.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+export function parseInlineMarkdownSegments(text: string): InlineSegment[] {
+  if (!text) return [{ text: '' }];
+  const segments: InlineSegment[] = [];
+  const tokenRegex = /(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+?`|\*[^*\n]+?\*)/g;
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIdx) {
+      segments.push({ text: text.slice(lastIdx, match.index) });
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+      segments.push({ text: token.slice(2, -2), bold: true });
+    } else if (token.startsWith('__') && token.endsWith('__') && token.length > 4) {
+      segments.push({ text: token.slice(2, -2), bold: true });
+    } else if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
+      segments.push({ text: token.slice(1, -1), code: true });
+    } else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      segments.push({ text: token.slice(1, -1), italic: true });
+    } else {
+      segments.push({ text: token });
+    }
+    lastIdx = match.index + token.length;
+  }
+
+  if (lastIdx < text.length) {
+    segments.push({ text: text.slice(lastIdx) });
+  }
+  return segments.length > 0 ? segments : [{ text }];
+}
+
+export function parseMarkdownBlocks(markdown: string = ''): MarkdownBlock[] {
+  const safeMarkdown = typeof markdown === 'string' ? markdown : '';
+  const lines = safeMarkdown.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const blocks: MarkdownBlock[] = [];
   let i = 0;
 
@@ -69,11 +109,11 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       i + 1 < lines.length &&
       isTableSeparatorLine(lines[i + 1])
     ) {
-      const headers = splitTableRow(raw).map(stripInlineMarkdown);
+      const headers = splitTableRow(raw);
       const rows: string[][] = [];
       i += 2;
       while (i < lines.length && lines[i].trim().includes('|') && !isTableSeparatorLine(lines[i])) {
-        const cols = splitTableRow(lines[i]).map(stripInlineMarkdown);
+        const cols = splitTableRow(lines[i]);
         while (cols.length < headers.length) cols.push('');
         rows.push(cols.slice(0, headers.length));
         i += 1;
@@ -89,23 +129,23 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
     }
 
     if (trimmed.startsWith('### ')) {
-      blocks.push({ type: 'h3', text: stripInlineMarkdown(trimmed.slice(4)) });
+      blocks.push({ type: 'h3', text: trimmed.slice(4) });
       i += 1;
       continue;
     }
     if (trimmed.startsWith('## ')) {
-      blocks.push({ type: 'h2', text: stripInlineMarkdown(trimmed.slice(3)) });
+      blocks.push({ type: 'h2', text: trimmed.slice(3) });
       i += 1;
       continue;
     }
     if (trimmed.startsWith('# ')) {
-      blocks.push({ type: 'h1', text: stripInlineMarkdown(trimmed.slice(2)) });
+      blocks.push({ type: 'h1', text: trimmed.slice(2) });
       i += 1;
       continue;
     }
 
     if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      blocks.push({ type: 'bullet', text: stripInlineMarkdown(trimmed.slice(2)) });
+      blocks.push({ type: 'bullet', text: trimmed.slice(2) });
       i += 1;
       continue;
     }
@@ -115,22 +155,31 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       blocks.push({
         type: 'numbered',
         num: numMatch[1],
-        text: stripInlineMarkdown(numMatch[2]),
+        text: numMatch[2],
       });
       i += 1;
       continue;
     }
 
-    blocks.push({ type: 'paragraph', text: stripInlineMarkdown(raw) });
+    blocks.push({ type: 'paragraph', text: raw });
     i += 1;
   }
 
   return blocks;
 }
 
-function hasNonWinAnsiChars(text: string): boolean {
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
+const TRANSLITERATED_SYMBOLS_REGEX =
+  /[\u00A0\u2018\u2019\u201A\u2032\u201C\u201D\u201E\u2033\u2013\u2014\u2212\u2022\u25E6\u25AA\u25AB\u25CF\u2026\u2194\u2192\u2190\u20B9\u20AC\u00A3\u00A5\u2264\u2265\u2260\u2713\u2714\u2715\u2717]/g;
+
+/**
+ * Checks whether characters exist that STILL cannot be represented after `toWinAnsiSafe`.
+ * Currency symbols like `₹`, `€`, `£`, `¥`, arrows, and smart quotes are normalized
+ * into clean WinAnsi so invoices with `₹` use crisp vector PDF tables!
+ */
+export function hasUnmappableUnicodeChars(text: string): boolean {
+  const withoutMapped = (text || '').replace(TRANSLITERATED_SYMBOLS_REGEX, '');
+  for (let i = 0; i < withoutMapped.length; i += 1) {
+    const code = withoutMapped.charCodeAt(i);
     if (code === 0x0a || code === 0x0d || code === 0x09) continue;
     if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff)) continue;
     return true;
@@ -144,7 +193,7 @@ function wrapFontLines(
   fontSize: number,
   maxWidth: number,
 ): string[] {
-  const clean = toWinAnsiSafe(text).trimEnd();
+  const clean = toWinAnsiSafe(stripInlineMarkdown(text)).trimEnd();
   if (!clean) return [''];
   const words = clean.split(' ');
   const out: string[] = [];
@@ -180,96 +229,254 @@ function wrapFontLines(
   return out.length > 0 ? out : [''];
 }
 
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string[] {
+  const clean = stripInlineMarkdown(text).trimEnd();
+  if (!clean) return [''];
+  const words = clean.split(/\s+/);
+  const out: string[] = [];
+  let current = '';
+
+  for (const w of words) {
+    const candidate = current ? `${current} ${w}` : w;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) {
+        out.push(current);
+        current = '';
+      }
+      if (ctx.measureText(w).width <= maxWidth) {
+        current = w;
+      } else {
+        let chunk = '';
+        for (let i = 0; i < w.length; i += 1) {
+          const next = chunk + w[i];
+          if (ctx.measureText(next).width <= maxWidth || chunk.length === 0) {
+            chunk = next;
+          } else {
+            out.push(chunk);
+            chunk = w[i];
+          }
+        }
+        if (chunk) current = chunk;
+      }
+    }
+  }
+  if (current) out.push(current);
+  return out.length > 0 ? out : [''];
+}
+
 async function generateUnicodeCanvasDocumentPdfBytes(input: EditorExportInput): Promise<Uint8Array> {
   const PAGE_W = 595.28;
   const PAGE_H = 841.89;
   const SCALE = 2;
   const CANVAS_W = Math.round(PAGE_W * SCALE);
   const CANVAS_H = Math.round(PAGE_H * SCALE);
-  const MARGIN_X = 44 * SCALE;
+  const MARGIN_X = 42 * SCALE;
   const CONTENT_W = CANVAS_W - MARGIN_X * 2;
   const BOTTOM_Y = CANVAS_H - 52 * SCALE;
-  const FONT_PX = 10.5 * SCALE;
-  const LINE_H = 15.5 * SCALE;
+  const FONT_FAMILY = '"Noto Sans", "Nirmala UI", "Segoe UI", system-ui, sans-serif';
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(toWinAnsiSafe(input.title || 'DOXORA Document'));
   pdfDoc.setCreator('DOXORA Document Editor & Creator (Beta)');
 
-  const pagesData: string[] = [];
-  let canvas = document.createElement('canvas');
-  canvas.width = CANVAS_W;
-  canvas.height = CANVAS_H;
-  const initialCtx = canvas.getContext('2d');
-  if (!initialCtx) throw new Error('Unable to initialize canvas for PDF rendering.');
-  let activeCtx: CanvasRenderingContext2D = initialCtx;
+  const canvases: HTMLCanvasElement[] = [];
 
-  const paintPageFrame = (c: CanvasRenderingContext2D, isFirst: boolean) => {
-    c.fillStyle = '#FFFFFF';
-    c.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  const createPageCanvas = (isFirst: boolean): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; startY: number } => {
+    const canvas = document.createElement('canvas');
+    canvas.width = CANVAS_W;
+    canvas.height = CANVAS_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Unable to initialize canvas for PDF rendering.');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    canvases.push(canvas);
+
     if (isFirst) {
-      c.fillStyle = '#111827';
-      c.fillRect(MARGIN_X, 40 * SCALE, CONTENT_W, 48 * SCALE);
-      c.fillStyle = '#FFFFFF';
-      c.font = `bold ${12 * SCALE}px "Noto Sans", "Segoe UI", sans-serif`;
-      c.fillText((input.title || 'DOXORA Document').slice(0, 56), MARGIN_X + 14 * SCALE, 62 * SCALE);
-      c.fillStyle = '#CBD5E1';
-      c.font = `${8.5 * SCALE}px "Noto Sans", "Segoe UI", sans-serif`;
-      c.fillText(
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(MARGIN_X, 40 * SCALE, CONTENT_W, 48 * SCALE);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold ${12 * SCALE}px ${FONT_FAMILY}`;
+      ctx.fillText((input.title || 'DOXORA Document').slice(0, 56), MARGIN_X + 14 * SCALE, 62 * SCALE);
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = `${8.5 * SCALE}px ${FONT_FAMILY}`;
+      ctx.fillText(
         `DOXORA Editor & Creator (Beta)  ·  ${input.templateType}`,
         MARGIN_X + 14 * SCALE,
         78 * SCALE,
       );
-      return 108 * SCALE;
+      return { canvas, ctx, startY: 108 * SCALE };
     }
-    return 48 * SCALE;
+    return { canvas, ctx, startY: 48 * SCALE };
   };
 
-  let cursorY = paintPageFrame(activeCtx, true);
-  activeCtx.font = `${FONT_PX}px "Noto Sans", "Nirmala UI", "Segoe UI", sans-serif`;
-  activeCtx.fillStyle = '#1E293B';
+  let { ctx: activeCtx, startY: cursorY } = createPageCanvas(true);
 
-  const lines = input.content.replace(/\r\n/g, '\n').split('\n');
-  for (const rawLine of lines) {
-    const clean = stripInlineMarkdown(rawLine);
-    if (!clean.trim()) {
-      cursorY += LINE_H * 0.65;
+  const ensureSpace = (needed: number) => {
+    if (cursorY + needed > BOTTOM_Y) {
+      const next = createPageCanvas(false);
+      activeCtx = next.ctx;
+      cursorY = next.startY;
+    }
+  };
+
+  const blocks = parseMarkdownBlocks(input.content);
+  for (const block of blocks) {
+    if (block.type === 'blank') {
+      cursorY += 8 * SCALE;
       continue;
     }
-    const words = clean.split(/\s+/);
-    let current = '';
-    const wrapped: string[] = [];
-    for (const w of words) {
-      const next = current ? `${current} ${w}` : w;
-      if (activeCtx.measureText(next).width <= CONTENT_W) {
-        current = next;
-      } else {
-        if (current) wrapped.push(current);
-        current = w;
-      }
-    }
-    if (current) wrapped.push(current);
 
-    for (const line of wrapped) {
-      if (cursorY + LINE_H > BOTTOM_Y) {
-        pagesData.push(canvas.toDataURL('image/png'));
-        canvas = document.createElement('canvas');
-        canvas.width = CANVAS_W;
-        canvas.height = CANVAS_H;
-        const nextCtx = canvas.getContext('2d');
-        if (!nextCtx) break;
-        activeCtx = nextCtx;
-        cursorY = paintPageFrame(activeCtx, false);
-        activeCtx.font = `${FONT_PX}px "Noto Sans", "Nirmala UI", "Segoe UI", sans-serif`;
-        activeCtx.fillStyle = '#1E293B';
+    if (block.type === 'hr') {
+      ensureSpace(14 * SCALE);
+      activeCtx.strokeStyle = '#CBD5E1';
+      activeCtx.lineWidth = 1 * SCALE;
+      activeCtx.beginPath();
+      activeCtx.moveTo(MARGIN_X, cursorY + 4 * SCALE);
+      activeCtx.lineTo(MARGIN_X + CONTENT_W, cursorY + 4 * SCALE);
+      activeCtx.stroke();
+      cursorY += 14 * SCALE;
+      continue;
+    }
+
+    if (block.type === 'h1' || block.type === 'h2' || block.type === 'h3') {
+      const sizePt = block.type === 'h1' ? 14 : block.type === 'h2' ? 12 : 10.8;
+      const fontPx = sizePt * SCALE;
+      const lineH = (sizePt + 5) * SCALE;
+      activeCtx.font = `bold ${fontPx}px ${FONT_FAMILY}`;
+      activeCtx.fillStyle = '#0F172A';
+      const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W);
+      cursorY += 4 * SCALE;
+      for (const line of lines) {
+        ensureSpace(lineH);
+        activeCtx.font = `bold ${fontPx}px ${FONT_FAMILY}`;
+        activeCtx.fillStyle = '#0F172A';
+        activeCtx.fillText(line, MARGIN_X, cursorY + fontPx);
+        cursorY += lineH;
       }
-      activeCtx.fillText(line, MARGIN_X, cursorY);
-      cursorY += LINE_H;
+      cursorY += 2 * SCALE;
+      continue;
+    }
+
+    if (block.type === 'bullet' || block.type === 'numbered') {
+      const prefix = block.type === 'numbered' ? `${block.num || '1.'} ` : '• ';
+      const fontPx = 10 * SCALE;
+      const lineH = 14.5 * SCALE;
+      activeCtx.font = `${fontPx}px ${FONT_FAMILY}`;
+      const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W - 18 * SCALE);
+      lines.forEach((line, idx) => {
+        ensureSpace(lineH);
+        if (idx === 0) {
+          activeCtx.font = `bold ${fontPx}px ${FONT_FAMILY}`;
+          activeCtx.fillStyle = '#2563EB';
+          activeCtx.fillText(prefix, MARGIN_X + 4 * SCALE, cursorY + fontPx);
+        }
+        activeCtx.font = `${fontPx}px ${FONT_FAMILY}`;
+        activeCtx.fillStyle = '#1E293B';
+        activeCtx.fillText(line, MARGIN_X + 18 * SCALE, cursorY + fontPx);
+        cursorY += lineH;
+      });
+      continue;
+    }
+
+    if (block.type === 'table') {
+      const colCount = Math.max(1, block.headers.length);
+      const colW = CONTENT_W / colCount;
+      const padX = 5 * SCALE;
+      const fontPx = 8.8 * SCALE;
+      const cellLineH = 12 * SCALE;
+
+      const drawRow = (cells: string[], isHeader: boolean, rowIdx: number) => {
+        activeCtx.font = `${isHeader ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
+        const wrappedCells = cells.map((c) => wrapCanvasText(activeCtx, c || ' ', colW - padX * 2));
+        const maxLines = Math.max(1, ...wrappedCells.map((l) => l.length));
+        const rowH = maxLines * cellLineH + 8 * SCALE;
+        ensureSpace(rowH);
+
+        activeCtx.fillStyle = isHeader
+          ? '#2563EB'
+          : rowIdx % 2 === 0
+            ? '#F8FAFC'
+            : '#FFFFFF';
+        activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+
+        activeCtx.strokeStyle = isHeader ? '#1D4ED8' : '#CBD5E1';
+        activeCtx.lineWidth = 0.7 * SCALE;
+        activeCtx.strokeRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+
+        wrappedCells.forEach((cellLines, cIdx) => {
+          const cellLeft = MARGIN_X + cIdx * colW;
+          if (cIdx > 0) {
+            activeCtx.beginPath();
+            activeCtx.moveTo(cellLeft, cursorY);
+            activeCtx.lineTo(cellLeft, cursorY + rowH);
+            activeCtx.stroke();
+          }
+          const isBoldCell = isHeader || /\*\*[^*]+\*\*/.test(cells[cIdx] || '');
+          activeCtx.font = `${isBoldCell ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
+          activeCtx.fillStyle = isHeader ? '#FFFFFF' : '#1E293B';
+          cellLines.forEach((l, lIdx) => {
+            activeCtx.fillText(l, cellLeft + padX, cursorY + 12 * SCALE + lIdx * cellLineH);
+          });
+        });
+
+        cursorY += rowH;
+      };
+
+      cursorY += 4 * SCALE;
+      drawRow(block.headers, true, 0);
+      block.rows.forEach((r, idx) => drawRow(r, false, idx));
+      cursorY += 8 * SCALE;
+      continue;
+    }
+
+    const fontPx = 10 * SCALE;
+    const lineH = 14.5 * SCALE;
+    const isBoldParagraph = /^\*\*[^*]+\*\*/.test(block.text.trim()) && !block.text.includes('\n');
+    activeCtx.font = `${isBoldParagraph ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
+    const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W);
+    for (const line of lines) {
+      ensureSpace(lineH);
+      activeCtx.font = `${isBoldParagraph ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
+      activeCtx.fillStyle = '#1E293B';
+      activeCtx.fillText(line, MARGIN_X, cursorY + fontPx);
+      cursorY += lineH;
     }
   }
-  pagesData.push(canvas.toDataURL('image/png'));
 
-  for (const url of pagesData) {
+  // Paint consistent footers across all generated pages
+  const totalPages = canvases.length;
+  canvases.forEach((c, idx) => {
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 0.7 * SCALE;
+      ctx.beginPath();
+      ctx.moveTo(MARGIN_X, CANVAS_H - 34 * SCALE);
+      ctx.lineTo(CANVAS_W - MARGIN_X, CANVAS_H - 34 * SCALE);
+      ctx.stroke();
+
+      ctx.font = `${7.5 * SCALE}px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#64748B';
+      ctx.fillText(
+        `DOXORA Editor & Creator (Beta) | ${input.title || 'Document'}`.slice(0, 72),
+        MARGIN_X,
+        CANVAS_H - 18 * SCALE,
+      );
+      const pageLabel = `Page ${idx + 1} of ${totalPages}`;
+      const labelW = ctx.measureText(pageLabel).width;
+      ctx.fillText(pageLabel, CANVAS_W - MARGIN_X - labelW, CANVAS_H - 18 * SCALE);
+    }
+  });
+
+  for (const c of canvases) {
+    const url = c.toDataURL('image/png');
     const base64 = url.split(',')[1] || '';
     const bin = atob(base64);
     const bytes = new Uint8Array(bin.length);
@@ -286,7 +493,7 @@ export async function generateEditorDocumentPdfBytes(
   input: EditorExportInput,
 ): Promise<Uint8Array> {
   const combined = `${input.title}\n${input.templateType}\n${input.content}`;
-  if (hasNonWinAnsiChars(combined) && typeof document !== 'undefined') {
+  if (hasUnmappableUnicodeChars(combined) && typeof document !== 'undefined') {
     return generateUnicodeCanvasDocumentPdfBytes(input);
   }
 
@@ -411,9 +618,12 @@ export async function generateEditorDocumentPdfBytes(
       const colW = CONTENT_W / colCount;
       const padX = 5;
       const renderTableRow = (cells: string[], isHeader: boolean, rowIdx: number) => {
-        const font = isHeader ? fontBold : fontRegular;
         const size = 8.8;
-        const wrappedCells = cells.map((c) => wrapFontLines(c || ' ', font, size, colW - padX * 2));
+        const cellFontForCell = (cellText: string) =>
+          isHeader || /\*\*[^*]+\*\*/.test(cellText) ? fontBold : fontRegular;
+        const wrappedCells = cells.map((c) =>
+          wrapFontLines(c || ' ', cellFontForCell(c || ''), size, colW - padX * 2),
+        );
         const maxLines = Math.max(1, ...wrappedCells.map((l) => l.length));
         const rowH = maxLines * 12 + 8;
         ensureSpace(rowH);
@@ -434,6 +644,7 @@ export async function generateEditorDocumentPdfBytes(
 
         wrappedCells.forEach((cellLines, cIdx) => {
           const cellX = MARGIN_X + cIdx * colW + padX;
+          const cellFont = cellFontForCell(cells[cIdx] || '');
           if (cIdx > 0) {
             page.drawLine({
               start: { x: MARGIN_X + cIdx * colW, y: cursorY },
@@ -447,7 +658,7 @@ export async function generateEditorDocumentPdfBytes(
               x: cellX,
               y: cursorY - 12 - lIdx * 12,
               size,
-              font,
+              font: cellFont,
               color: isHeader ? rgb(1, 1, 1) : rgb(0.12, 0.16, 0.23),
             });
           });
@@ -462,15 +673,16 @@ export async function generateEditorDocumentPdfBytes(
       continue;
     }
 
-    // Paragraph (check for bold "Label: Value" formatting)
-    const lines = wrapFontLines(block.text, fontRegular, 10, CONTENT_W);
+    const isBoldLine = /^\*\*[^*]+\*\*/.test(block.text.trim());
+    const pFont = isBoldLine ? fontBold : fontRegular;
+    const lines = wrapFontLines(block.text, pFont, 10, CONTENT_W);
     for (const line of lines) {
       ensureSpace(14);
       page.drawText(line, {
         x: MARGIN_X,
         y: cursorY - 10,
         size: 10,
-        font: fontRegular,
+        font: pFont,
         color: rgb(0.12, 0.16, 0.23),
       });
       cursorY -= 14;
@@ -509,6 +721,24 @@ export async function generateEditorDocumentPdfBytes(
   return pdfDoc.save();
 }
 
+function buildDocxTextRuns(
+  text: string,
+  options: { size?: number; bold?: boolean; color?: string } = {},
+): TextRun[] {
+  const segs = parseInlineMarkdownSegments(text);
+  return segs.map(
+    (s) =>
+      new TextRun({
+        text: s.text,
+        bold: Boolean(options.bold || s.bold),
+        italics: Boolean(s.italic),
+        font: s.code ? 'Courier New' : undefined,
+        size: options.size,
+        color: options.color,
+      }),
+  );
+}
+
 export async function generateEditorDocxBlob(input: EditorExportInput): Promise<Blob> {
   const children: Array<Paragraph | Table> = [
     new Paragraph({
@@ -537,30 +767,38 @@ export async function generateEditorDocxBlob(input: EditorExportInput): Promise<
     } else if (block.type === 'h1') {
       children.push(
         new Paragraph({
-          children: [new TextRun({ text: block.text, bold: true, size: 30 })],
+          children: buildDocxTextRuns(block.text, { bold: true, size: 30 }),
           spacing: { before: 220, after: 100 },
         }),
       );
     } else if (block.type === 'h2') {
       children.push(
         new Paragraph({
-          children: [new TextRun({ text: block.text, bold: true, size: 26 })],
+          children: buildDocxTextRuns(block.text, { bold: true, size: 26 }),
           spacing: { before: 180, after: 80 },
         }),
       );
     } else if (block.type === 'h3') {
       children.push(
         new Paragraph({
-          children: [new TextRun({ text: block.text, bold: true, size: 23 })],
+          children: buildDocxTextRuns(block.text, { bold: true, size: 23 }),
           spacing: { before: 140, after: 60 },
         }),
       );
     } else if (block.type === 'bullet') {
-      children.push(new Paragraph({ text: block.text, bullet: { level: 0 } }));
+      children.push(
+        new Paragraph({
+          children: buildDocxTextRuns(block.text, { size: 22 }),
+          bullet: { level: 0 },
+        }),
+      );
     } else if (block.type === 'numbered') {
       children.push(
         new Paragraph({
-          children: [new TextRun({ text: `${block.num || '1.'} ${block.text}`, size: 22 })],
+          children: [
+            new TextRun({ text: `${block.num || '1.'} `, bold: true, size: 22 }),
+            ...buildDocxTextRuns(block.text, { size: 22 }),
+          ],
           spacing: { after: 70 },
         }),
       );
@@ -579,14 +817,11 @@ export async function generateEditorDocxBlob(input: EditorExportInput): Promise<
                 },
                 children: [
                   new Paragraph({
-                    children: [
-                      new TextRun({
-                        text: c || ' ',
-                        bold: isHeader,
-                        color: isHeader ? 'FFFFFF' : '111827',
-                        size: 20,
-                      }),
-                    ],
+                    children: buildDocxTextRuns(c || ' ', {
+                      bold: isHeader,
+                      color: isHeader ? 'FFFFFF' : '111827',
+                      size: 20,
+                    }),
                   }),
                 ],
               }),
@@ -602,7 +837,7 @@ export async function generateEditorDocxBlob(input: EditorExportInput): Promise<
     } else {
       children.push(
         new Paragraph({
-          children: [new TextRun({ text: block.text, size: 22 })],
+          children: buildDocxTextRuns(block.text, { size: 22 }),
           spacing: { after: 90 },
         }),
       );
@@ -622,6 +857,18 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function renderInlineHtml(text: string): string {
+  return parseInlineMarkdownSegments(text)
+    .map((seg) => {
+      const escaped = escapeHtml(seg.text);
+      if (seg.bold) return `<strong>${escaped}</strong>`;
+      if (seg.italic) return `<em>${escaped}</em>`;
+      if (seg.code) return `<code>${escaped}</code>`;
+      return escaped;
+    })
+    .join('');
+}
+
 export function buildEditorDocumentHtml(input: EditorExportInput): string {
   const blocks = parseMarkdownBlocks(input.content);
   const parts: string[] = [];
@@ -633,23 +880,29 @@ export function buildEditorDocumentHtml(input: EditorExportInput): string {
     } else if (b.type === 'hr') {
       parts.push('<hr />');
     } else if (b.type === 'h1') {
-      parts.push(`<h1>${escapeHtml(b.text)}</h1>`);
+      parts.push(`<h1>${renderInlineHtml(b.text)}</h1>`);
     } else if (b.type === 'h2') {
-      parts.push(`<h2>${escapeHtml(b.text)}</h2>`);
+      parts.push(`<h2>${renderInlineHtml(b.text)}</h2>`);
     } else if (b.type === 'h3') {
-      parts.push(`<h3>${escapeHtml(b.text)}</h3>`);
+      parts.push(`<h3>${renderInlineHtml(b.text)}</h3>`);
     } else if (b.type === 'bullet') {
-      parts.push(`<ul><li>${escapeHtml(b.text)}</li></ul>`);
+      const listItems: string[] = [`<li>${renderInlineHtml(b.text)}</li>`];
+      while (i + 1 < blocks.length && blocks[i + 1].type === 'bullet') {
+        i += 1;
+        const nextB = blocks[i] as { type: 'bullet'; text: string };
+        listItems.push(`<li>${renderInlineHtml(nextB.text)}</li>`);
+      }
+      parts.push(`<ul>${listItems.join('')}</ul>`);
     } else if (b.type === 'numbered') {
-      parts.push(`<p><strong>${escapeHtml(b.num || '1.')}</strong> ${escapeHtml(b.text)}</p>`);
+      parts.push(`<p><strong>${escapeHtml(b.num || '1.')}</strong> ${renderInlineHtml(b.text)}</p>`);
     } else if (b.type === 'table') {
-      const th = b.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('');
+      const th = b.headers.map((h) => `<th>${renderInlineHtml(h)}</th>`).join('');
       const trs = b.rows
-        .map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`)
+        .map((r) => `<tr>${r.map((c) => `<td>${renderInlineHtml(c)}</td>`).join('')}</tr>`)
         .join('');
       parts.push(`<table><thead><tr>${th}</tr></thead><tbody>${trs}</tbody></table>`);
     } else {
-      parts.push(`<p>${escapeHtml(b.text)}</p>`);
+      parts.push(`<p>${renderInlineHtml(b.text)}</p>`);
     }
   }
 
@@ -668,7 +921,8 @@ export function buildEditorDocumentHtml(input: EditorExportInput): string {
     h2 { font-size: 17px; margin: 16px 0 6px; }
     h3 { font-size: 14px; margin: 12px 0 4px; }
     p { margin: 0 0 8px; }
-    ul { margin: 4px 0 8px 20px; padding: 0; }
+    ul { margin: 4px 0 10px 20px; padding: 0; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: #F1F5F9; padding: 1px 4px; border-radius: 4px; }
     hr { border: none; border-top: 1px solid #E2E8F0; margin: 14px 0; }
     table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
     th { background: #2563EB; color: #FFFFFF; text-align: left; padding: 8px 10px; border: 1px solid #1D4ED8; }
@@ -694,12 +948,15 @@ export function buildEditorDocumentPlainText(content: string): string {
     .map((b) => {
       if (b.type === 'blank') return '';
       if (b.type === 'hr') return '----------------------------------------';
-      if (b.type === 'bullet') return `- ${b.text}`;
-      if (b.type === 'numbered') return `${b.num || '1.'} ${b.text}`;
+      if (b.type === 'bullet') return `- ${stripInlineMarkdown(b.text)}`;
+      if (b.type === 'numbered') return `${b.num || '1.'} ${stripInlineMarkdown(b.text)}`;
       if (b.type === 'table') {
-        return [b.headers.join(' | '), ...b.rows.map((r) => r.join(' | '))].join('\n');
+        return [
+          b.headers.map(stripInlineMarkdown).join(' | '),
+          ...b.rows.map((r) => r.map(stripInlineMarkdown).join(' | ')),
+        ].join('\n');
       }
-      return b.text;
+      return stripInlineMarkdown(b.text);
     })
     .join('\n');
 }
