@@ -19,6 +19,9 @@ const AdminDashboardPage = lazy(() =>
 const ComparePage = lazy(() =>
   import('./pages/ComparePage').then((m) => ({ default: m.ComparePage })),
 );
+const CreatorPage = lazy(() =>
+  import('./pages/CreatorPage').then((m) => ({ default: m.CreatorPage })),
+);
 const DocumentsPage = lazy(() =>
   import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })),
 );
@@ -161,7 +164,7 @@ function AppRouter() {
       case '/app/phase-2':
         return <PhaseTwoPage onNavigate={navigate} />;
       case '/app/creator':
-        return <PhaseTwoPage onNavigate={navigate} highlightedFeature="AI Document Creator" />;
+        return <CreatorPage initialDocId={selectedDocId} onNavigate={navigate} />;
       case '/app/extractor':
         return <PhaseTwoPage onNavigate={navigate} highlightedFeature="Smart Data Extractor" />;
       case '/app/pdf-tools':

@@ -142,15 +142,33 @@ export async function generateContentWithRetry(
     if (fallbackConfig?.thinkingConfig) {
       fallbackConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
     }
-    return await withTimeout(
-      ai.models.generateContent({
-        ...params,
-        model: GEMINI_FALLBACK_MODEL,
-        config: fallbackConfig,
-      }),
-      25000,
-      GEMINI_FALLBACK_MODEL,
-    );
+    try {
+      return await withTimeout(
+        ai.models.generateContent({
+          ...params,
+          model: GEMINI_FALLBACK_MODEL,
+          config: fallbackConfig,
+        }),
+        25000,
+        GEMINI_FALLBACK_MODEL,
+      );
+    } catch (fallbackErr) {
+      lastError = fallbackErr;
+      const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      if (isRetryableOrFallbackFailure(fallbackMsg)) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return await withTimeout(
+          ai.models.generateContent({
+            ...params,
+            model: GEMINI_FALLBACK_MODEL,
+            config: fallbackConfig,
+          }),
+          25000,
+          GEMINI_FALLBACK_MODEL,
+        );
+      }
+      throw fallbackErr;
+    }
   }
 
   throw lastError;

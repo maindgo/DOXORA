@@ -269,6 +269,13 @@ export function FoldersPage({
           </button>
           <button
             type="button"
+            onClick={() => onNavigate('/app/creator', docItem.id)}
+            className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 cursor-pointer whitespace-nowrap"
+          >
+            Edit · Beta
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('/app/translate', docItem.id)}
             className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 cursor-pointer whitespace-nowrap"
           >

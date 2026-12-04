@@ -51,13 +51,13 @@ export const WORKSPACE_NAV_ITEMS: NavItem[] = [
   { path: '/app/folders', label: 'Favorites & Folders', group: 'Core Workspace', icon: FolderHeart },
   { path: '/app/compare', label: 'Document Comparison', group: 'Core Workspace', icon: FileDiff, beta: true },
   { path: '/app/translate', label: 'Document Translator', group: 'Core Workspace', icon: Languages, beta: true },
+  { path: '/app/creator', label: 'Document Editor & Creator', group: 'Core Workspace', icon: FilePenLine, beta: true },
   { path: '/app/history', label: 'Activity History', group: 'Core Workspace', icon: History },
 
   // AI & Phase 2 Tools — Coming Soon
   { path: '/app/assistant', label: 'Chat with Documents', group: 'AI & More Tools', icon: MessageSquareText, comingSoon: true },
   { path: '/app/analyzer', label: 'AI Summarise', group: 'AI & More Tools', icon: FileSearch, comingSoon: true },
   { path: '/app/phase-2', label: 'All Upcoming AI Tools', group: 'AI & More Tools', icon: Sparkles, comingSoon: true },
-  { path: '/app/creator', label: 'AI Document Creator', group: 'AI & More Tools', icon: FilePenLine, comingSoon: true },
   { path: '/app/extractor', label: 'Smart Data Extractor', group: 'AI & More Tools', icon: TableProperties, comingSoon: true },
   { path: '/app/quiz', label: 'AI Quiz Generator', group: 'AI & More Tools', icon: GraduationCap, comingSoon: true },
 

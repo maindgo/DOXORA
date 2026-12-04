@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Clock, FileDiff, Files, FolderHeart, History, Languages, Scissors } from 'lucide-react';
+import { ArrowLeft, Clock, FileDiff, FilePenLine, Files, FolderHeart, History, Languages, Scissors } from 'lucide-react';
 
 interface PhaseTwoPanelProps {
   title: string;
@@ -72,6 +72,14 @@ export function PhaseTwoPanel({ title, description, onNavigate }: PhaseTwoPanelP
             >
               <FileDiff className="w-4 h-4 text-[#2563EB] shrink-0" />
               <span>Document Comparison (Beta)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/app/creator')}
+              className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#2563EB] text-left text-xs font-medium text-[#111827] dark:text-white cursor-pointer"
+            >
+              <FilePenLine className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <span>Document Editor &amp; Creator (Beta)</span>
             </button>
             <button
               type="button"
