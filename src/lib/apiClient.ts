@@ -68,7 +68,13 @@ async function fetchWithGuestRefresh(
   try {
     res = await fetch(input, buildInit(headers));
   } catch {
-    throw new Error('Network error while connecting to DOXORA AI server. Please check your connection and retry.');
+    // Retry once after a short delay for transient mobile/network hiccups
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    try {
+      res = await fetch(input, buildInit(headers));
+    } catch {
+      throw new Error('Network error while connecting to DOXORA AI server. Please check your connection and retry.');
+    }
   }
 
   if (res.status === 401 && !getVerifiedFirebaseUser() && guestTokenRefresher) {
@@ -152,10 +158,13 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  // Keep blob URL alive long enough for Android/iOS mobile download managers
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function exportMarkdownToDocx(title: string, markdownText: string, filename: string): Promise<void> {

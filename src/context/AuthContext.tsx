@@ -1481,11 +1481,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     if (!firebaseUser || !db) return;
     try {
-      const batch = writeBatch(db);
-      activities.forEach((a) => {
-        batch.delete(doc(db, 'users', firebaseUser.uid, 'activities', a.id));
-      });
-      await batch.commit();
+      const BATCH_LIMIT = 450;
+      for (let i = 0; i < activities.length; i += BATCH_LIMIT) {
+        const chunk = activities.slice(i, i + BATCH_LIMIT);
+        const batch = writeBatch(db);
+        chunk.forEach((a) => {
+          batch.delete(doc(db, 'users', firebaseUser.uid, 'activities', a.id));
+        });
+        await batch.commit();
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `users/${firebaseUser.uid}/activities`);
     }
@@ -1530,9 +1534,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const field = sub === 'notifications' ? 'recipientUid' : 'ownerId';
       const q = query(collection(db, 'users', uid, sub), where(field, '==', uid));
       const snap = await getDocs(q);
-      const batch = writeBatch(db);
-      snap.docs.forEach((d) => batch.delete(d.ref));
-      if (!snap.empty) {
+      const BATCH_LIMIT = 450;
+      for (let i = 0; i < snap.docs.length; i += BATCH_LIMIT) {
+        const batch = writeBatch(db);
+        snap.docs.slice(i, i + BATCH_LIMIT).forEach((d) => batch.delete(d.ref));
         await batch.commit();
       }
     }

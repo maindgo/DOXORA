@@ -30,6 +30,7 @@ import {
   formatAppError,
 } from '../lib/appErrors';
 import {
+  fileToBase64Data,
   isImageOrScreenshotFile,
 } from '../lib/fastUpload';
 import {
@@ -146,24 +147,15 @@ Please reply if you would like to add additional team folders.`;
 async function readImageFileAsBase64(
   file: File,
 ): Promise<{ base64: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' } | null> {
-  if (file.size > 10 * 1024 * 1024) return null;
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.readAsDataURL(file);
-  });
-  const commaIdx = dataUrl.indexOf(',');
-  if (commaIdx === -1) return null;
-  const base64 = dataUrl.slice(commaIdx + 1);
-  const rawMime = (file.type || '').toLowerCase();
+  const payload = await fileToBase64Data(file);
+  if (!payload?.base64) return null;
   const mimeType: 'image/png' | 'image/jpeg' | 'image/webp' =
-    rawMime.includes('png')
+    payload.mimeType === 'image/png'
       ? 'image/png'
-      : rawMime.includes('webp')
+      : payload.mimeType === 'image/webp'
         ? 'image/webp'
         : 'image/jpeg';
-  return { base64, mimeType };
+  return { base64: payload.base64, mimeType };
 }
 
 export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
@@ -201,16 +193,17 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
   const [dragging, setDragging] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const outputPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!openFormatMenuKey) return;
-    const handleOutsideClick = (event: MouseEvent) => {
+    const handleOutsideClick = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && target.closest('[data-format-menu="true"]')) return;
       setOpenFormatMenuKey(null);
     };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('pointerdown', handleOutsideClick);
+    return () => document.removeEventListener('pointerdown', handleOutsideClick);
   }, [openFormatMenuKey]);
 
   // Sync initialDocId or first library document when available
@@ -415,7 +408,7 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
           nextTranslations[lang] = item.value.text;
           succeeded.push(lang);
         } else {
-          const msg = item.reason instanceof Error ? item.reason.message : 'Translation failed';
+          const msg = formatAppError(item.reason, 'Translation failed');
           failedErrors.push(`${lang}: ${msg}`);
         }
       });
@@ -424,6 +417,11 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
       if (succeeded.length > 0) {
         setActiveOutputLang(succeeded[0]);
         setViewAllOutputs(succeeded.length > 1);
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+          window.requestAnimationFrame(() => {
+            outputPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
         void incrementAiUsage().catch(() => undefined);
         void logActivity(
           'translate',
@@ -541,7 +539,7 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
       }
       setNotice(`Downloaded ${lang} translation as ${format.toUpperCase()}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : `Unable to export translated ${format.toUpperCase()}.`);
+      setError(formatAppError(err, `Unable to export translated ${format.toUpperCase()}.`));
     } finally {
       setExportingAction(null);
     }
@@ -570,7 +568,7 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
         `Downloaded ${translatedEntries.length} languages in PDF & all 8 formats (.zip).`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create all-languages bundle.');
+      setError(formatAppError(err, 'Unable to create all-languages bundle.'));
     } finally {
       setExportingAction(null);
     }
@@ -652,7 +650,7 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
           </button>
 
           {isMenuOpen && (
-            <div className="absolute right-0 mt-1.5 w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-lg z-30 py-1.5">
+            <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-56 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-lg z-30 py-1.5">
               <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-slate-400">
                 Download {lang} As
               </div>
@@ -1134,7 +1132,10 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
         </div>
 
         {/* Translated Outputs Card */}
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col">
+        <div
+          ref={outputPanelRef}
+          className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col"
+        >
           <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {selectedLanguages.map((lang) => {

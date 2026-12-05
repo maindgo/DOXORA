@@ -141,15 +141,23 @@ async function generateCanvasRenderedPdfBytes(params: {
   const LINE_H = 34;
 
   const measureCanvas = document.createElement('canvas');
-  measureCanvas.width = W;
-  measureCanvas.height = H;
+  measureCanvas.width = 16;
+  measureCanvas.height = 16;
   const mCtx = measureCanvas.getContext('2d');
   if (!mCtx) {
+    measureCanvas.width = 0;
+    measureCanvas.height = 0;
     throw new Error('Canvas 2D context unavailable.');
   }
 
-  mCtx.font = '22px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-  const wrappedLines = wrapCanvasLines(mCtx, translatedText, MAX_TEXT_W);
+  let wrappedLines: string[];
+  try {
+    mCtx.font = '22px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    wrappedLines = wrapCanvasLines(mCtx, translatedText, MAX_TEXT_W);
+  } finally {
+    measureCanvas.width = 0;
+    measureCanvas.height = 0;
+  }
 
   const HEADER_H = 148;
   const FOOTER_H = 72;
@@ -174,59 +182,72 @@ async function generateCanvasRenderedPdfBytes(params: {
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) continue;
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, W, H);
-
-    let y = 76;
-    if (p === 0) {
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(PAD_X, 54, MAX_TEXT_W, 88);
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 24px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-      ctx.fillText('DOXORA  |  TRANSLATED DOCUMENT (BETA)', PAD_X + 24, 92);
+      ctx.fillRect(0, 0, W, H);
 
-      ctx.fillStyle = '#CBD5E1';
-      ctx.font = '18px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-      const meta = `${documentName}  •  Language: ${targetLanguage}`.slice(0, 88);
-      ctx.fillText(meta, PAD_X + 24, 124);
-      y = HEADER_H + 40;
-    }
+      let y = 76;
+      if (p === 0) {
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(PAD_X, 54, MAX_TEXT_W, 88);
 
-    ctx.fillStyle = '#1E293B';
-    ctx.font = '22px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    for (const line of chunks[p]) {
-      if (line) {
-        ctx.fillText(line, PAD_X, y);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 24px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText('DOXORA  |  TRANSLATED DOCUMENT (BETA)', PAD_X + 24, 92);
+
+        ctx.fillStyle = '#CBD5E1';
+        ctx.font = '18px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+        const meta = `${documentName}  •  Language: ${targetLanguage}`.slice(0, 88);
+        ctx.fillText(meta, PAD_X + 24, 124);
+        y = HEADER_H + 40;
       }
-      y += LINE_H;
+
+      ctx.fillStyle = '#1E293B';
+      ctx.font = '22px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      for (const line of chunks[p]) {
+        if (line) {
+          ctx.fillText(line, PAD_X, y);
+        }
+        y += LINE_H;
+      }
+
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(PAD_X, H - 58);
+      ctx.lineTo(W - PAD_X, H - 58);
+      ctx.stroke();
+
+      ctx.fillStyle = '#64748B';
+      ctx.font = '17px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText(`DOXORA Translator (Beta) • ${targetLanguage}`, PAD_X, H - 30);
+      const pageStr = `Page ${p + 1} of ${totalPages}`;
+      const pageW = ctx.measureText(pageStr).width;
+      ctx.fillText(pageStr, W - PAD_X - pageW, H - 30);
+
+      let pngBytes: Uint8Array;
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/png'),
+      );
+      if (blob) {
+        pngBytes = new Uint8Array(await blob.arrayBuffer());
+      } else {
+        const url = canvas.toDataURL('image/png');
+        const base64 = url.split(',')[1] || '';
+        const bin = atob(base64);
+        pngBytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) pngBytes[i] = bin.charCodeAt(i);
+      }
+      const embedded = await pdfDoc.embedPng(pngBytes);
+      const pdfPage = pdfDoc.addPage([595.28, 841.89]);
+      pdfPage.drawImage(embedded, { x: 0, y: 0, width: 595.28, height: 841.89 });
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
     }
-
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(PAD_X, H - 58);
-    ctx.lineTo(W - PAD_X, H - 58);
-    ctx.stroke();
-
-    ctx.fillStyle = '#64748B';
-    ctx.font = '17px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(`DOXORA Translator (Beta) • ${targetLanguage}`, PAD_X, H - 30);
-    const pageStr = `Page ${p + 1} of ${totalPages}`;
-    const pageW = ctx.measureText(pageStr).width;
-    ctx.fillText(pageStr, W - PAD_X - pageW, H - 30);
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/png'),
-    );
-    if (!blob) throw new Error('Unable to encode translated PDF page.');
-    const pngBytes = new Uint8Array(await blob.arrayBuffer());
-    const embedded = await pdfDoc.embedPng(pngBytes);
-    const pdfPage = pdfDoc.addPage([595.28, 841.89]);
-    pdfPage.drawImage(embedded, { x: 0, y: 0, width: 595.28, height: 841.89 });
   }
 
   return pdfDoc.save();

@@ -88,6 +88,9 @@ export function formatFriendlyAuthError(err: unknown): string {
   if (combined.includes('popup-blocked')) {
     return 'Your browser blocked the sign-in popup. Allow popups for this site and try again.';
   }
+  if (combined.includes('operation-not-supported-in-this-environment')) {
+    return 'This in-app browser restricts Google sign-in popups. Open DOXORA in Chrome or Safari, or continue with Email or Guest Mode.';
+  }
   if (combined.includes('network-request-failed') || combined.includes('failed to fetch')) {
     return 'Unable to connect right now. Please check your internet connection and try again.';
   }

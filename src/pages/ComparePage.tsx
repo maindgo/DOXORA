@@ -231,7 +231,9 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
 
   const [compared, setCompared] = useState(false);
   const [sourcesCollapsed, setSourcesCollapsed] = useState(false);
-  const [viewMode, setViewMode] = useState<'side_by_side' | 'unified'>('side_by_side');
+  const [viewMode, setViewMode] = useState<'side_by_side' | 'unified'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'unified' : 'side_by_side',
+  );
   const [lineFilter, setLineFilter] = useState<LineFilterMode>('all');
   const [collapseContext, setCollapseContext] = useState(true);
   const [expandedFoldKeys, setExpandedFoldKeys] = useState<Set<string>>(() => new Set());
@@ -252,17 +254,25 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
   const diffContainerRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
-  // Close export dropdown on outside click
+  // Close export dropdown on outside click/touch
   useEffect(() => {
     if (!exportMenuOpen) return;
-    const onMouseDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
         setExportMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [exportMenuOpen]);
+
+  const scrollDiffIntoView = () => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        diffContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  };
 
   // Sync initial selection cleanly when documents load or initialDocId is passed
   useEffect(() => {
@@ -429,6 +439,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
     setActiveChangeCursor(0);
     setCompared(true);
     setSourcesCollapsed(true);
+    scrollDiffIntoView();
   };
 
   const handleSwapSides = () => {
@@ -618,6 +629,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
     setActiveChangeCursor(0);
     setCompared(true);
     setSourcesCollapsed(true);
+    scrollDiffIntoView();
 
     void logActivity(
       'compare',
@@ -1225,7 +1237,7 @@ export function ComparePage({ initialDocId }: ComparePageProps) {
                 </button>
 
                 {exportMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-lg py-1.5 z-30 text-xs">
+                  <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-lg py-1.5 z-30 text-xs">
                     <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
                       PDF Reports
                     </div>

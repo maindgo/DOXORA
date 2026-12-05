@@ -73,6 +73,19 @@ if (import.meta.env.DEV) {
     .then(({ registerSW }) => {
       registerSW({
         immediate: true,
+        onRegisteredSW(_swUrl, registration) {
+          if (!registration) return;
+          const checkForUpdate = () => {
+            void registration.update().catch(() => undefined);
+          };
+          window.setInterval(checkForUpdate, 60 * 60 * 1000);
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              checkForUpdate();
+            }
+          });
+          window.addEventListener('focus', checkForUpdate);
+        },
         onRegisterError(error) {
           console.warn('Service worker registration skipped:', error);
         },

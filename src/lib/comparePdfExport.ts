@@ -155,6 +155,21 @@ function wrapComparisonCanvasText(
   return out.length > 0 ? out : [' '];
 }
 
+async function comparisonCanvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/png'),
+  );
+  if (blob) {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  const url = canvas.toDataURL('image/png');
+  const base64 = url.split(',')[1] || '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
 async function generateUnicodeComparisonPdfBytes(
   params: ComparisonPdfExportParams,
 ): Promise<Uint8Array> {
@@ -179,8 +194,6 @@ async function generateUnicodeComparisonPdfBytes(
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(toWinAnsiSafe(`DOXORA Comparison - ${leftLabel} vs ${rightLabel}`));
   pdfDoc.setCreator('DOXORA Document Comparison');
-
-  const canvases: HTMLCanvasElement[] = [];
 
   const drawHeader = (ctx: CanvasRenderingContext2D, y: number): number => {
     ctx.fillStyle = '#F8FAFC';
@@ -207,10 +220,9 @@ async function generateUnicodeComparisonPdfBytes(
 
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    canvases.push(canvas);
 
     if (!isFirst) {
-      return { ctx, y: drawHeader(ctx, 38 * SCALE) };
+      return { canvas, ctx, y: drawHeader(ctx, 38 * SCALE) };
     }
 
     let y = 36 * SCALE;
@@ -247,142 +259,166 @@ async function generateUnicodeComparisonPdfBytes(
     );
     y += 48 * SCALE;
 
-    return { ctx, y: drawHeader(ctx, y) };
+    return { canvas, ctx, y: drawHeader(ctx, y) };
   };
 
-  let { ctx: activeCtx, y: cursorY } = createPage(true);
+  const flushCanvasPage = async (canvas: HTMLCanvasElement) => {
+    try {
+      const pngBytes = await comparisonCanvasToPngBytes(canvas);
+      const png = await pdfDoc.embedPng(pngBytes);
+      const page = pdfDoc.addPage([PAGE_W, PAGE_H]);
+      page.drawImage(png, { x: 0, y: 0, width: PAGE_W, height: PAGE_H });
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  };
 
-  const ensureSpace = (needed: number) => {
+  let { canvas: activeCanvas, ctx: activeCtx, y: cursorY } = createPage(true);
+
+  const ensureSpace = async (needed: number) => {
     if (cursorY + needed > BOTTOM_Y) {
+      await flushCanvasPage(activeCanvas);
       const next = createPage(false);
+      activeCanvas = next.canvas;
       activeCtx = next.ctx;
       cursorY = next.y;
     }
   };
 
-  const rows: SideBySideDiffRow[] = (
-    changesOnly ? result.sideBySideRows.filter((r) => r.rowType !== 'unchanged') : result.sideBySideRows
-  ).slice(0, MAX_PDF_EXPORT_ROWS);
+  try {
+    const rows: SideBySideDiffRow[] = (
+      changesOnly ? result.sideBySideRows.filter((r) => r.rowType !== 'unchanged') : result.sideBySideRows
+    ).slice(0, MAX_PDF_EXPORT_ROWS);
 
-  if (rows.length === 0) {
-    ensureSpace(30 * SCALE);
-    activeCtx.fillStyle = '#ECFDF5';
-    activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, 30 * SCALE);
-    activeCtx.font = `bold ${9.5 * SCALE}px ${FONT_FAMILY}`;
-    activeCtx.fillStyle = '#065F46';
-    activeCtx.fillText('No differences found between Document A and Document B.', MARGIN_X + 12 * SCALE, cursorY + 19 * SCALE);
-  } else {
-    for (const row of rows) {
-      activeCtx.font = `${BODY_PX}px ${FONT_FAMILY}`;
-      const styledLines: Array<{ text: string; color: string }> = [];
-      if (row.rowType === 'modified') {
-        wrapComparisonCanvasText(activeCtx, `- ${row.leftText}`, COL_TEXT_W).forEach((l) =>
-          styledLines.push({ text: l, color: '#B91C1C' }),
-        );
-        wrapComparisonCanvasText(activeCtx, `+ ${row.rightText}`, COL_TEXT_W).forEach((l) =>
-          styledLines.push({ text: l, color: '#15803D' }),
-        );
-      } else if (row.rowType === 'removed') {
-        wrapComparisonCanvasText(activeCtx, `- ${row.leftText}`, COL_TEXT_W).forEach((l) =>
-          styledLines.push({ text: l, color: '#B91C1C' }),
-        );
-      } else if (row.rowType === 'added') {
-        wrapComparisonCanvasText(activeCtx, `+ ${row.rightText}`, COL_TEXT_W).forEach((l) =>
-          styledLines.push({ text: l, color: '#15803D' }),
-        );
-      } else {
-        wrapComparisonCanvasText(activeCtx, row.leftText || ' ', COL_TEXT_W).forEach((l) =>
-          styledLines.push({ text: l, color: '#334155' }),
-        );
-      }
+    if (rows.length === 0) {
+      await ensureSpace(30 * SCALE);
+      activeCtx.fillStyle = '#ECFDF5';
+      activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, 30 * SCALE);
+      activeCtx.font = `bold ${9.5 * SCALE}px ${FONT_FAMILY}`;
+      activeCtx.fillStyle = '#065F46';
+      activeCtx.fillText(
+        'No differences found between Document A and Document B.',
+        MARGIN_X + 12 * SCALE,
+        cursorY + 19 * SCALE,
+      );
+    } else {
+      for (const row of rows) {
+        activeCtx.font = `${BODY_PX}px ${FONT_FAMILY}`;
+        const styledLines: Array<{ text: string; color: string }> = [];
+        if (row.rowType === 'modified') {
+          wrapComparisonCanvasText(activeCtx, `- ${row.leftText}`, COL_TEXT_W).forEach((l) =>
+            styledLines.push({ text: l, color: '#B91C1C' }),
+          );
+          wrapComparisonCanvasText(activeCtx, `+ ${row.rightText}`, COL_TEXT_W).forEach((l) =>
+            styledLines.push({ text: l, color: '#15803D' }),
+          );
+        } else if (row.rowType === 'removed') {
+          wrapComparisonCanvasText(activeCtx, `- ${row.leftText}`, COL_TEXT_W).forEach((l) =>
+            styledLines.push({ text: l, color: '#B91C1C' }),
+          );
+        } else if (row.rowType === 'added') {
+          wrapComparisonCanvasText(activeCtx, `+ ${row.rightText}`, COL_TEXT_W).forEach((l) =>
+            styledLines.push({ text: l, color: '#15803D' }),
+          );
+        } else {
+          wrapComparisonCanvasText(activeCtx, row.leftText || ' ', COL_TEXT_W).forEach((l) =>
+            styledLines.push({ text: l, color: '#334155' }),
+          );
+        }
 
-      const rowH = Math.max(17 * SCALE, styledLines.length * LINE_H + 6 * SCALE);
-      ensureSpace(rowH);
+        const rowH = Math.max(17 * SCALE, styledLines.length * LINE_H + 6 * SCALE);
+        await ensureSpace(rowH);
 
-      activeCtx.fillStyle =
-        row.rowType === 'modified'
-          ? '#FFFBEB'
-          : row.rowType === 'removed'
-            ? '#FEF2F2'
+        activeCtx.fillStyle =
+          row.rowType === 'modified'
+            ? '#FFFBEB'
+            : row.rowType === 'removed'
+              ? '#FEF2F2'
+              : row.rowType === 'added'
+                ? '#ECFDF5'
+                : '#FFFFFF';
+        activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+        activeCtx.strokeStyle = '#E2E8F0';
+        activeCtx.lineWidth = 0.5 * SCALE;
+        activeCtx.strokeRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+
+        const textTopY = cursorY + 11.5 * SCALE;
+        activeCtx.font = `${7.5 * SCALE}px ${FONT_FAMILY}`;
+        activeCtx.fillStyle = '#64748B';
+        activeCtx.fillText(row.leftLineNum ? String(row.leftLineNum) : '-', MARGIN_X + 5 * SCALE, textTopY);
+        activeCtx.fillText(
+          row.rightLineNum ? String(row.rightLineNum) : '-',
+          MARGIN_X + COL_LA_W + 5 * SCALE,
+          textTopY,
+        );
+
+        activeCtx.font = `bold ${7.2 * SCALE}px ${FONT_FAMILY}`;
+        activeCtx.fillStyle =
+          row.rowType === 'modified'
+            ? '#B45309'
             : row.rowType === 'added'
-              ? '#ECFDF5'
-              : '#FFFFFF';
-      activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, rowH);
-      activeCtx.strokeStyle = '#E2E8F0';
-      activeCtx.lineWidth = 0.5 * SCALE;
-      activeCtx.strokeRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+              ? '#15803D'
+              : row.rowType === 'removed'
+                ? '#B91C1C'
+                : '#64748B';
+        activeCtx.fillText(
+          row.rowType === 'modified'
+            ? '[~] MOD'
+            : row.rowType === 'added'
+              ? '[+] ADD'
+              : row.rowType === 'removed'
+                ? '[-] DEL'
+                : '[ ] SAME',
+          MARGIN_X + COL_LA_W + COL_LB_W + 4 * SCALE,
+          textTopY,
+        );
 
-      const textTopY = cursorY + 11.5 * SCALE;
-      activeCtx.font = `${7.5 * SCALE}px ${FONT_FAMILY}`;
-      activeCtx.fillStyle = '#64748B';
-      activeCtx.fillText(row.leftLineNum ? String(row.leftLineNum) : '-', MARGIN_X + 5 * SCALE, textTopY);
-      activeCtx.fillText(
-        row.rightLineNum ? String(row.rightLineNum) : '-',
-        MARGIN_X + COL_LA_W + 5 * SCALE,
-        textTopY,
-      );
+        activeCtx.font = `${BODY_PX}px ${FONT_FAMILY}`;
+        styledLines.forEach((lineObj, lIdx) => {
+          activeCtx.fillStyle = lineObj.color;
+          activeCtx.fillText(lineObj.text, COL_TEXT_X, textTopY + lIdx * LINE_H);
+        });
 
-      activeCtx.font = `bold ${7.2 * SCALE}px ${FONT_FAMILY}`;
-      activeCtx.fillStyle =
-        row.rowType === 'modified'
-          ? '#B45309'
-          : row.rowType === 'added'
-            ? '#15803D'
-            : row.rowType === 'removed'
-              ? '#B91C1C'
-              : '#64748B';
-      activeCtx.fillText(
-        row.rowType === 'modified'
-          ? '[~] MOD'
-          : row.rowType === 'added'
-            ? '[+] ADD'
-            : row.rowType === 'removed'
-              ? '[-] DEL'
-              : '[ ] SAME',
-        MARGIN_X + COL_LA_W + COL_LB_W + 4 * SCALE,
-        textTopY,
-      );
-
-      activeCtx.font = `${BODY_PX}px ${FONT_FAMILY}`;
-      styledLines.forEach((lineObj, lIdx) => {
-        activeCtx.fillStyle = lineObj.color;
-        activeCtx.fillText(lineObj.text, COL_TEXT_X, textTopY + lIdx * LINE_H);
-      });
-
-      cursorY += rowH;
+        cursorY += rowH;
+      }
     }
+
+    await flushCanvasPage(activeCanvas);
+  } finally {
+    activeCanvas.width = 0;
+    activeCanvas.height = 0;
   }
 
-  const totalPages = canvases.length;
-  canvases.forEach((c, idx) => {
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 0.5 * SCALE;
-      ctx.beginPath();
-      ctx.moveTo(MARGIN_X, CANVAS_H - 30 * SCALE);
-      ctx.lineTo(CANVAS_W - MARGIN_X, CANVAS_H - 30 * SCALE);
-      ctx.stroke();
-
-      ctx.font = `${7.2 * SCALE}px ${FONT_FAMILY}`;
-      ctx.fillStyle = '#64748B';
-      ctx.fillText(`DOXORA Comparison | ${leftLabel} vs ${rightLabel}`.slice(0, 72), MARGIN_X, CANVAS_H - 16 * SCALE);
-      const numLabel = `Page ${idx + 1} of ${totalPages}`;
-      const numW = ctx.measureText(numLabel).width;
-      ctx.fillText(numLabel, CANVAS_W - MARGIN_X - numW, CANVAS_H - 16 * SCALE);
-    }
+  // Stamp clean vector footers across all pages
+  const footerFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const pages = pdfDoc.getPages();
+  const totalPages = pages.length;
+  const PT_MARGIN_X = 36;
+  pages.forEach((page, idx) => {
+    page.drawLine({
+      start: { x: PT_MARGIN_X, y: 30 },
+      end: { x: PAGE_W - PT_MARGIN_X, y: 30 },
+      thickness: 0.5,
+      color: rgb(0.86, 0.89, 0.93),
+    });
+    page.drawText(toWinAnsiSafe(`DOXORA Comparison  |  ${leftLabel} vs ${rightLabel}`).slice(0, 90), {
+      x: PT_MARGIN_X,
+      y: 18,
+      size: 7.2,
+      font: footerFont,
+      color: rgb(0.4, 0.46, 0.54),
+    });
+    const numLabel = `Page ${idx + 1} of ${totalPages}`;
+    const numW = footerFont.widthOfTextAtSize(numLabel, 7.2);
+    page.drawText(numLabel, {
+      x: PAGE_W - PT_MARGIN_X - numW,
+      y: 18,
+      size: 7.2,
+      font: footerFont,
+      color: rgb(0.4, 0.46, 0.54),
+    });
   });
-
-  for (const c of canvases) {
-    const url = c.toDataURL('image/png');
-    const base64 = url.split(',')[1] || '';
-    const bin = atob(base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-    const png = await pdfDoc.embedPng(bytes);
-    const page = pdfDoc.addPage([PAGE_W, PAGE_H]);
-    page.drawImage(png, { x: 0, y: 0, width: PAGE_W, height: PAGE_H });
-  }
 
   return pdfDoc.save();
 }

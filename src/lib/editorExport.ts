@@ -270,6 +270,21 @@ function wrapCanvasText(
   return out.length > 0 ? out : [''];
 }
 
+async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/png'),
+  );
+  if (blob) {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  const url = canvas.toDataURL('image/png');
+  const base64 = url.split(',')[1] || '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
 async function generateUnicodeCanvasDocumentPdfBytes(input: EditorExportInput): Promise<Uint8Array> {
   const PAGE_W = 595.28;
   const PAGE_H = 841.89;
@@ -278,16 +293,16 @@ async function generateUnicodeCanvasDocumentPdfBytes(input: EditorExportInput): 
   const CANVAS_H = Math.round(PAGE_H * SCALE);
   const MARGIN_X = 42 * SCALE;
   const CONTENT_W = CANVAS_W - MARGIN_X * 2;
-  const BOTTOM_Y = CANVAS_H - 52 * SCALE;
+  const BOTTOM_Y = CANVAS_H - 54 * SCALE;
   const FONT_FAMILY = '"Noto Sans", "Nirmala UI", "Segoe UI", system-ui, sans-serif';
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(toWinAnsiSafe(input.title || 'DOXORA Document'));
   pdfDoc.setCreator('DOXORA Document Editor & Creator (Beta)');
 
-  const canvases: HTMLCanvasElement[] = [];
-
-  const createPageCanvas = (isFirst: boolean): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; startY: number } => {
+  const createPageCanvas = (
+    isFirst: boolean,
+  ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; startY: number } => {
     const canvas = document.createElement('canvas');
     canvas.width = CANVAS_W;
     canvas.height = CANVAS_H;
@@ -296,7 +311,6 @@ async function generateUnicodeCanvasDocumentPdfBytes(input: EditorExportInput): 
 
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    canvases.push(canvas);
 
     if (isFirst) {
       ctx.fillStyle = '#111827';
@@ -316,175 +330,196 @@ async function generateUnicodeCanvasDocumentPdfBytes(input: EditorExportInput): 
     return { canvas, ctx, startY: 48 * SCALE };
   };
 
-  let { ctx: activeCtx, startY: cursorY } = createPageCanvas(true);
+  const flushCanvasPage = async (canvas: HTMLCanvasElement) => {
+    try {
+      const pngBytes = await canvasToPngBytes(canvas);
+      const png = await pdfDoc.embedPng(pngBytes);
+      const page = pdfDoc.addPage([PAGE_W, PAGE_H]);
+      page.drawImage(png, { x: 0, y: 0, width: PAGE_W, height: PAGE_H });
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  };
 
-  const ensureSpace = (needed: number) => {
+  let { canvas: activeCanvas, ctx: activeCtx, startY: cursorY } = createPageCanvas(true);
+
+  const ensureSpace = async (needed: number) => {
     if (cursorY + needed > BOTTOM_Y) {
+      await flushCanvasPage(activeCanvas);
       const next = createPageCanvas(false);
+      activeCanvas = next.canvas;
       activeCtx = next.ctx;
       cursorY = next.startY;
     }
   };
 
-  const blocks = parseMarkdownBlocks(input.content);
-  for (const block of blocks) {
-    if (block.type === 'blank') {
-      cursorY += 8 * SCALE;
-      continue;
-    }
+  try {
+    const blocks = parseMarkdownBlocks(input.content);
+    for (const block of blocks) {
+      if (block.type === 'blank') {
+        cursorY += 8 * SCALE;
+        continue;
+      }
 
-    if (block.type === 'hr') {
-      ensureSpace(14 * SCALE);
-      activeCtx.strokeStyle = '#CBD5E1';
-      activeCtx.lineWidth = 1 * SCALE;
-      activeCtx.beginPath();
-      activeCtx.moveTo(MARGIN_X, cursorY + 4 * SCALE);
-      activeCtx.lineTo(MARGIN_X + CONTENT_W, cursorY + 4 * SCALE);
-      activeCtx.stroke();
-      cursorY += 14 * SCALE;
-      continue;
-    }
+      if (block.type === 'hr') {
+        await ensureSpace(14 * SCALE);
+        activeCtx.strokeStyle = '#CBD5E1';
+        activeCtx.lineWidth = 1 * SCALE;
+        activeCtx.beginPath();
+        activeCtx.moveTo(MARGIN_X, cursorY + 4 * SCALE);
+        activeCtx.lineTo(MARGIN_X + CONTENT_W, cursorY + 4 * SCALE);
+        activeCtx.stroke();
+        cursorY += 14 * SCALE;
+        continue;
+      }
 
-    if (block.type === 'h1' || block.type === 'h2' || block.type === 'h3') {
-      const sizePt = block.type === 'h1' ? 14 : block.type === 'h2' ? 12 : 10.8;
-      const fontPx = sizePt * SCALE;
-      const lineH = (sizePt + 5) * SCALE;
-      activeCtx.font = `bold ${fontPx}px ${FONT_FAMILY}`;
-      activeCtx.fillStyle = '#0F172A';
-      const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W);
-      cursorY += 4 * SCALE;
-      for (const line of lines) {
-        ensureSpace(lineH);
+      if (block.type === 'h1' || block.type === 'h2' || block.type === 'h3') {
+        const sizePt = block.type === 'h1' ? 14 : block.type === 'h2' ? 12 : 10.8;
+        const fontPx = sizePt * SCALE;
+        const lineH = (sizePt + 5) * SCALE;
         activeCtx.font = `bold ${fontPx}px ${FONT_FAMILY}`;
         activeCtx.fillStyle = '#0F172A';
+        const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W);
+        cursorY += 4 * SCALE;
+        for (const line of lines) {
+          await ensureSpace(lineH);
+          activeCtx.font = `bold ${fontPx}px ${FONT_FAMILY}`;
+          activeCtx.fillStyle = '#0F172A';
+          activeCtx.fillText(line, MARGIN_X, cursorY + fontPx);
+          cursorY += lineH;
+        }
+        cursorY += 2 * SCALE;
+        continue;
+      }
+
+      if (block.type === 'bullet' || block.type === 'numbered') {
+        const prefix = block.type === 'numbered' ? `${block.num || '1.'} ` : '• ';
+        const fontPx = 10 * SCALE;
+        const lineH = 14.5 * SCALE;
+        activeCtx.font = `${fontPx}px ${FONT_FAMILY}`;
+        const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W - 18 * SCALE);
+        for (let idx = 0; idx < lines.length; idx += 1) {
+          const line = lines[idx];
+          await ensureSpace(lineH);
+          if (idx === 0) {
+            activeCtx.font = `bold ${fontPx}px ${FONT_FAMILY}`;
+            activeCtx.fillStyle = '#2563EB';
+            activeCtx.fillText(prefix, MARGIN_X + 4 * SCALE, cursorY + fontPx);
+          }
+          activeCtx.font = `${fontPx}px ${FONT_FAMILY}`;
+          activeCtx.fillStyle = '#1E293B';
+          activeCtx.fillText(line, MARGIN_X + 18 * SCALE, cursorY + fontPx);
+          cursorY += lineH;
+        }
+        continue;
+      }
+
+      if (block.type === 'table') {
+        const colCount = Math.max(1, block.headers.length);
+        const colW = CONTENT_W / colCount;
+        const padX = 5 * SCALE;
+        const fontPx = 8.8 * SCALE;
+        const cellLineH = 12 * SCALE;
+
+        const drawRow = async (cells: string[], isHeader: boolean, rowIdx: number) => {
+          activeCtx.font = `${isHeader ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
+          const wrappedCells = cells.map((c) => wrapCanvasText(activeCtx, c || ' ', colW - padX * 2));
+          const maxLines = Math.max(1, ...wrappedCells.map((l) => l.length));
+          const rowH = maxLines * cellLineH + 8 * SCALE;
+          await ensureSpace(rowH);
+
+          activeCtx.fillStyle = isHeader
+            ? '#2563EB'
+            : rowIdx % 2 === 0
+              ? '#F8FAFC'
+              : '#FFFFFF';
+          activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+
+          activeCtx.strokeStyle = isHeader ? '#1D4ED8' : '#CBD5E1';
+          activeCtx.lineWidth = 0.7 * SCALE;
+          activeCtx.strokeRect(MARGIN_X, cursorY, CONTENT_W, rowH);
+
+          wrappedCells.forEach((cellLines, cIdx) => {
+            const cellLeft = MARGIN_X + cIdx * colW;
+            if (cIdx > 0) {
+              activeCtx.beginPath();
+              activeCtx.moveTo(cellLeft, cursorY);
+              activeCtx.lineTo(cellLeft, cursorY + rowH);
+              activeCtx.stroke();
+            }
+            const isBoldCell = isHeader || /\*\*[^*]+\*\*/.test(cells[cIdx] || '');
+            activeCtx.font = `${isBoldCell ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
+            activeCtx.fillStyle = isHeader ? '#FFFFFF' : '#1E293B';
+            cellLines.forEach((l, lIdx) => {
+              activeCtx.fillText(l, cellLeft + padX, cursorY + 12 * SCALE + lIdx * cellLineH);
+            });
+          });
+
+          cursorY += rowH;
+        };
+
+        cursorY += 4 * SCALE;
+        await drawRow(block.headers, true, 0);
+        for (let idx = 0; idx < block.rows.length; idx += 1) {
+          await drawRow(block.rows[idx], false, idx);
+        }
+        cursorY += 8 * SCALE;
+        continue;
+      }
+
+      const fontPx = 10 * SCALE;
+      const lineH = 14.5 * SCALE;
+      const isBoldParagraph = /^\*\*[^*]+\*\*/.test(block.text.trim()) && !block.text.includes('\n');
+      activeCtx.font = `${isBoldParagraph ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
+      const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W);
+      for (const line of lines) {
+        await ensureSpace(lineH);
+        activeCtx.font = `${isBoldParagraph ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
+        activeCtx.fillStyle = '#1E293B';
         activeCtx.fillText(line, MARGIN_X, cursorY + fontPx);
         cursorY += lineH;
       }
-      cursorY += 2 * SCALE;
-      continue;
     }
 
-    if (block.type === 'bullet' || block.type === 'numbered') {
-      const prefix = block.type === 'numbered' ? `${block.num || '1.'} ` : '• ';
-      const fontPx = 10 * SCALE;
-      const lineH = 14.5 * SCALE;
-      activeCtx.font = `${fontPx}px ${FONT_FAMILY}`;
-      const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W - 18 * SCALE);
-      lines.forEach((line, idx) => {
-        ensureSpace(lineH);
-        if (idx === 0) {
-          activeCtx.font = `bold ${fontPx}px ${FONT_FAMILY}`;
-          activeCtx.fillStyle = '#2563EB';
-          activeCtx.fillText(prefix, MARGIN_X + 4 * SCALE, cursorY + fontPx);
-        }
-        activeCtx.font = `${fontPx}px ${FONT_FAMILY}`;
-        activeCtx.fillStyle = '#1E293B';
-        activeCtx.fillText(line, MARGIN_X + 18 * SCALE, cursorY + fontPx);
-        cursorY += lineH;
-      });
-      continue;
-    }
-
-    if (block.type === 'table') {
-      const colCount = Math.max(1, block.headers.length);
-      const colW = CONTENT_W / colCount;
-      const padX = 5 * SCALE;
-      const fontPx = 8.8 * SCALE;
-      const cellLineH = 12 * SCALE;
-
-      const drawRow = (cells: string[], isHeader: boolean, rowIdx: number) => {
-        activeCtx.font = `${isHeader ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
-        const wrappedCells = cells.map((c) => wrapCanvasText(activeCtx, c || ' ', colW - padX * 2));
-        const maxLines = Math.max(1, ...wrappedCells.map((l) => l.length));
-        const rowH = maxLines * cellLineH + 8 * SCALE;
-        ensureSpace(rowH);
-
-        activeCtx.fillStyle = isHeader
-          ? '#2563EB'
-          : rowIdx % 2 === 0
-            ? '#F8FAFC'
-            : '#FFFFFF';
-        activeCtx.fillRect(MARGIN_X, cursorY, CONTENT_W, rowH);
-
-        activeCtx.strokeStyle = isHeader ? '#1D4ED8' : '#CBD5E1';
-        activeCtx.lineWidth = 0.7 * SCALE;
-        activeCtx.strokeRect(MARGIN_X, cursorY, CONTENT_W, rowH);
-
-        wrappedCells.forEach((cellLines, cIdx) => {
-          const cellLeft = MARGIN_X + cIdx * colW;
-          if (cIdx > 0) {
-            activeCtx.beginPath();
-            activeCtx.moveTo(cellLeft, cursorY);
-            activeCtx.lineTo(cellLeft, cursorY + rowH);
-            activeCtx.stroke();
-          }
-          const isBoldCell = isHeader || /\*\*[^*]+\*\*/.test(cells[cIdx] || '');
-          activeCtx.font = `${isBoldCell ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
-          activeCtx.fillStyle = isHeader ? '#FFFFFF' : '#1E293B';
-          cellLines.forEach((l, lIdx) => {
-            activeCtx.fillText(l, cellLeft + padX, cursorY + 12 * SCALE + lIdx * cellLineH);
-          });
-        });
-
-        cursorY += rowH;
-      };
-
-      cursorY += 4 * SCALE;
-      drawRow(block.headers, true, 0);
-      block.rows.forEach((r, idx) => drawRow(r, false, idx));
-      cursorY += 8 * SCALE;
-      continue;
-    }
-
-    const fontPx = 10 * SCALE;
-    const lineH = 14.5 * SCALE;
-    const isBoldParagraph = /^\*\*[^*]+\*\*/.test(block.text.trim()) && !block.text.includes('\n');
-    activeCtx.font = `${isBoldParagraph ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
-    const lines = wrapCanvasText(activeCtx, block.text, CONTENT_W);
-    for (const line of lines) {
-      ensureSpace(lineH);
-      activeCtx.font = `${isBoldParagraph ? 'bold ' : ''}${fontPx}px ${FONT_FAMILY}`;
-      activeCtx.fillStyle = '#1E293B';
-      activeCtx.fillText(line, MARGIN_X, cursorY + fontPx);
-      cursorY += lineH;
-    }
+    await flushCanvasPage(activeCanvas);
+  } finally {
+    activeCanvas.width = 0;
+    activeCanvas.height = 0;
   }
 
-  // Paint consistent footers across all generated pages
-  const totalPages = canvases.length;
-  canvases.forEach((c, idx) => {
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 0.7 * SCALE;
-      ctx.beginPath();
-      ctx.moveTo(MARGIN_X, CANVAS_H - 34 * SCALE);
-      ctx.lineTo(CANVAS_W - MARGIN_X, CANVAS_H - 34 * SCALE);
-      ctx.stroke();
-
-      ctx.font = `${7.5 * SCALE}px ${FONT_FAMILY}`;
-      ctx.fillStyle = '#64748B';
-      ctx.fillText(
-        `DOXORA Editor & Creator (Beta) | ${input.title || 'Document'}`.slice(0, 72),
-        MARGIN_X,
-        CANVAS_H - 18 * SCALE,
-      );
-      const pageLabel = `Page ${idx + 1} of ${totalPages}`;
-      const labelW = ctx.measureText(pageLabel).width;
-      ctx.fillText(pageLabel, CANVAS_W - MARGIN_X - labelW, CANVAS_H - 18 * SCALE);
-    }
+  // Stamp crisp vector footers across all pages
+  const footerFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const pages = pdfDoc.getPages();
+  const totalPages = pages.length;
+  const PT_MARGIN_X = 42;
+  pages.forEach((page, idx) => {
+    page.drawLine({
+      start: { x: PT_MARGIN_X, y: 32 },
+      end: { x: PAGE_W - PT_MARGIN_X, y: 32 },
+      thickness: 0.5,
+      color: rgb(0.86, 0.89, 0.93),
+    });
+    page.drawText(
+      toWinAnsiSafe(`DOXORA Editor & Creator (Beta) | ${input.title || 'Document'}`).slice(0, 80),
+      {
+        x: PT_MARGIN_X,
+        y: 19,
+        size: 7.5,
+        font: footerFont,
+        color: rgb(0.4, 0.46, 0.54),
+      },
+    );
+    const pageLabel = `Page ${idx + 1} of ${totalPages}`;
+    const labelW = footerFont.widthOfTextAtSize(pageLabel, 7.5);
+    page.drawText(pageLabel, {
+      x: PAGE_W - PT_MARGIN_X - labelW,
+      y: 19,
+      size: 7.5,
+      font: footerFont,
+      color: rgb(0.4, 0.46, 0.54),
+    });
   });
-
-  for (const c of canvases) {
-    const url = c.toDataURL('image/png');
-    const base64 = url.split(',')[1] || '';
-    const bin = atob(base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-    const png = await pdfDoc.embedPng(bytes);
-    const page = pdfDoc.addPage([PAGE_W, PAGE_H]);
-    page.drawImage(png, { x: 0, y: 0, width: PAGE_W, height: PAGE_H });
-  }
 
   return pdfDoc.save();
 }

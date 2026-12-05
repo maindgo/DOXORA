@@ -205,7 +205,9 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
   const [activeDraftId, setActiveDraftId] = useState<string>('');
 
   const [documentContent, setDocumentContent] = useState('');
-  const [viewMode, setViewMode] = useState<ViewMode>('split');
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 1024 ? 'edit' : 'split',
+  );
   const [aiEditInstruction, setAiEditInstruction] = useState('');
 
   const [historyPast, setHistoryPast] = useState<string[]>([]);
@@ -224,6 +226,8 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
   const [status, setStatus] = useState<string | null>(null);
 
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorPanelRef = useRef<HTMLDivElement | null>(null);
+  const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
   const directUploadRef = useRef<HTMLInputElement | null>(null);
   const formatMenuRef = useRef<HTMLDivElement | null>(null);
   const loadedInitialDocRef = useRef<string>('');
@@ -283,17 +287,34 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
     setError(null);
   }, [initialDocId, documents]);
 
-  // Close All Formats dropdown on outside click
+  // Close All Formats dropdown on outside click/touch
   useEffect(() => {
     if (!showAllFormatsMenu) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (formatMenuRef.current && !formatMenuRef.current.contains(e.target as Node)) {
         setShowAllFormatsMenu(false);
       }
     };
-    window.addEventListener('mousedown', onPointerDown);
-    return () => window.removeEventListener('mousedown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [showAllFormatsMenu]);
+
+  const scrollEditorIntoViewOnMobile = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      window.requestAnimationFrame(() => {
+        editorPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  };
+
+  const syncSelectionFromTextarea = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    selectionRef.current = {
+      start: el.selectionStart ?? 0,
+      end: el.selectionEnd ?? 0,
+    };
+  };
 
   const handleStartBlank = () => {
     setError(null);
@@ -301,18 +322,23 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
     setSourceDocId('');
     setTitle('Untitled Document');
     updateContentWithHistory('# Untitled Document\n\nStart writing or insert a table above.');
-    if (viewMode === 'preview') setViewMode('split');
+    if (viewMode === 'preview') {
+      setViewMode(typeof window !== 'undefined' && window.innerWidth < 1024 ? 'edit' : 'split');
+    }
     setStatus('Started a new blank document.');
+    scrollEditorIntoViewOnMobile();
   };
 
   const insertFormatting = (mode: 'h1' | 'h2' | 'bold' | 'italic' | 'bullet' | 'numbered' | 'table' | 'hr') => {
     if (viewMode === 'preview') {
-      setViewMode('split');
+      setViewMode(typeof window !== 'undefined' && window.innerWidth < 1024 ? 'edit' : 'split');
     }
     const el = editorRef.current;
     const current = documentContent;
-    const start = el ? el.selectionStart : current.length;
-    const end = el ? el.selectionEnd : current.length;
+    const rawStart = el ? el.selectionStart : selectionRef.current.start;
+    const rawEnd = el ? el.selectionEnd : selectionRef.current.end;
+    const start = Math.max(0, Math.min(rawStart ?? current.length, current.length));
+    const end = Math.max(start, Math.min(rawEnd ?? start, current.length));
     const selected = current.slice(start, end);
     const needsLeadingNewline = start > 0 && current[start - 1] !== '\n';
 
@@ -359,11 +385,12 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
     }
 
     const updated = `${current.slice(0, start)}${replacement}${current.slice(end)}`;
+    const cursorPos = start + replacement.length;
+    selectionRef.current = { start: cursorPos, end: cursorPos };
     updateContentWithHistory(updated);
     window.requestAnimationFrame(() => {
       if (!editorRef.current) return;
       editorRef.current.focus();
-      const cursorPos = start + replacement.length;
       editorRef.current.setSelectionRange(cursorPos, cursorPos);
     });
   };
@@ -383,6 +410,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
     updateContentWithHistory(docItem.extractedText);
     setTitle(docItem.name.replace(/\.[^.]+$/, ''));
     setStatus(`Loaded "${docItem.name}" into editor.`);
+    scrollEditorIntoViewOnMobile();
   };
 
   const handleDirectFileIntoEditor = async (files: FileList | null) => {
@@ -400,6 +428,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
       updateContentWithHistory(extracted.extractedText);
       setTitle(file.name.replace(/\.[^.]+$/, ''));
       setStatus(`Imported "${file.name}" (${extracted.pageCount} page${extracted.pageCount > 1 ? 's' : ''}) into editor.`);
+      scrollEditorIntoViewOnMobile();
     } catch (err) {
       setError(formatAppError(err, 'Unable to import file into editor.'));
     } finally {
@@ -430,6 +459,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
       setTitle(res.title);
       updateContentWithHistory(res.content);
       setStatus(`Generated "${res.title}" with Gemini AI. Edit freely or download in any format.`);
+      scrollEditorIntoViewOnMobile();
       void incrementAiUsage().catch(() => undefined);
       void logActivity(
         'create',
@@ -647,7 +677,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : `Failed to export ${format.toUpperCase()}.`);
+      setError(formatAppError(err, `Failed to export ${format.toUpperCase()}.`));
     } finally {
       setExportingFormat(null);
     }
@@ -927,6 +957,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                         if (TEMPLATES.includes(d.category)) setTemplateType(d.category);
                         updateContentWithHistory(d.content);
                         setStatus(`Loaded draft "${d.title}".`);
+                        scrollEditorIntoViewOnMobile();
                       }}
                       className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left px-1 py-0.5 text-xs cursor-pointer"
                     >
@@ -950,7 +981,10 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         </div>
 
         {/* Right Panel: Interactive Editor + Formatted Live Preview + Export */}
-        <div className="xl:col-span-8 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col">
+        <div
+          ref={editorPanelRef}
+          className="xl:col-span-8 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col"
+        >
           {/* Top Action & Export Toolbar */}
           <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1039,7 +1073,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
                 </button>
 
                 {showAllFormatsMenu && (
-                  <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 shadow-lg py-1.5 z-30">
+                  <div className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-52 max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 shadow-lg py-1.5 z-30">
                     <button
                       type="button"
                       onClick={() => void handleExport('pdf')}
@@ -1128,6 +1162,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <button
                 type="button"
                 title="Heading 1"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertFormatting('h1')}
                 className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -1136,6 +1171,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <button
                 type="button"
                 title="Heading 2"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertFormatting('h2')}
                 className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -1144,6 +1180,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <button
                 type="button"
                 title="Bold"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertFormatting('bold')}
                 className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -1152,6 +1189,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <button
                 type="button"
                 title="Italic"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertFormatting('italic')}
                 className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -1160,6 +1198,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <button
                 type="button"
                 title="Bullet List"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertFormatting('bullet')}
                 className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -1168,6 +1207,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <button
                 type="button"
                 title="Numbered List"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertFormatting('numbered')}
                 className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -1176,6 +1216,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <button
                 type="button"
                 title="Insert Table"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertFormatting('table')}
                 className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -1185,6 +1226,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
               <button
                 type="button"
                 title="Divider Line"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertFormatting('hr')}
                 className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -1313,15 +1355,25 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
           <div
             className={`grid ${
               viewMode === 'split' ? 'grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800' : 'grid-cols-1'
-            } min-h-[540px]`}
+            } min-h-[360px] lg:min-h-[540px]`}
           >
             {viewMode !== 'preview' && (
               <textarea
                 ref={editorRef}
                 value={documentContent}
-                onChange={(e) => updateContentWithHistory(e.target.value)}
+                onSelect={syncSelectionFromTextarea}
+                onKeyUp={syncSelectionFromTextarea}
+                onClick={syncSelectionFromTextarea}
+                onBlur={syncSelectionFromTextarea}
+                onChange={(e) => {
+                  selectionRef.current = {
+                    start: e.target.selectionStart ?? e.target.value.length,
+                    end: e.target.selectionEnd ?? e.target.value.length,
+                  };
+                  updateContentWithHistory(e.target.value);
+                }}
                 placeholder="Write directly, load a file from the left panel, or generate a polished Invoice, Payment Receipt, Quotation, Agreement, or Report using Gemini AI..."
-                className="w-full min-h-[540px] p-5 text-sm font-mono leading-relaxed bg-transparent text-[#111827] dark:text-slate-100 focus:outline-none resize-y"
+                className="w-full min-h-[360px] lg:min-h-[540px] p-5 text-sm font-mono leading-relaxed bg-transparent text-[#111827] dark:text-slate-100 focus:outline-none resize-y"
               />
             )}
 

@@ -135,12 +135,17 @@ export async function renderPdfThumbnails(
           if (ctx) {
             await page.render({ canvasContext: ctx, viewport, canvas }).promise;
           }
+          const thumbWidth = canvas.width;
+          const thumbHeight = canvas.height;
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          canvas.width = 0;
+          canvas.height = 0;
           previews[pageNum - 1] = {
             pageIndex: pageNum - 1,
             pageNumber: pageNum,
-            thumbnailDataUrl: canvas.toDataURL('image/jpeg', 0.78),
-            width: canvas.width,
-            height: canvas.height,
+            thumbnailDataUrl: dataUrl,
+            width: thumbWidth,
+            height: thumbHeight,
           };
         }),
       );
@@ -213,11 +218,16 @@ export async function extractPdfTextAndThumbnailClient(
               ctx.fillRect(0, 0, canvas.width, canvas.height);
               await page.render({ canvasContext: ctx, viewport, canvas }).promise;
             }
+            const thumbWidth = canvas.width;
+            const thumbHeight = canvas.height;
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+            canvas.width = 0;
+            canvas.height = 0;
             return {
-              dataUrl: canvas.toDataURL('image/jpeg', 0.8),
+              dataUrl,
               pageCount,
-              width: canvas.width,
-              height: canvas.height,
+              width: thumbWidth,
+              height: thumbHeight,
             };
           } catch {
             return undefined;
@@ -311,11 +321,17 @@ export async function renderPdfFirstPageThumbnail(
       await page.render({ canvasContext: ctx, viewport, canvas }).promise;
     }
 
+    const thumbWidth = canvas.width;
+    const thumbHeight = canvas.height;
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    canvas.width = 0;
+    canvas.height = 0;
+
     return {
-      dataUrl: canvas.toDataURL('image/jpeg', 0.82),
+      dataUrl,
       pageCount,
-      width: canvas.width,
-      height: canvas.height,
+      width: thumbWidth,
+      height: thumbHeight,
     };
   } finally {
     try {
@@ -489,34 +505,53 @@ export async function compressPdfBuffer(
   const pdfjsLib = await getPdfJs();
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer.slice(0)) });
   const pdf = await loadingTask.promise;
-  const out = await PDFDocument.create();
+  try {
+    const out = await PDFDocument.create();
 
-  for (let i = 1; i <= pdf.numPages; i += 1) {
-    const page = await pdf.getPage(i);
-    const baseViewport = page.getViewport({ scale: 1 });
-    const renderViewport = page.getViewport({ scale: renderScale });
+    for (let i = 1; i <= pdf.numPages; i += 1) {
+      const page = await pdf.getPage(i);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const renderViewport = page.getViewport({ scale: renderScale });
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.floor(renderViewport.width));
-    canvas.height = Math.max(1, Math.floor(renderViewport.height));
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(renderViewport.width));
+      canvas.height = Math.max(1, Math.floor(renderViewport.height));
+      let dataUrl = '';
+      try {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
+        }
+        dataUrl = canvas.toDataURL('image/jpeg', quality);
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+
+      const jpegBytes = await fetch(dataUrl).then((r) => r.arrayBuffer());
+      const embeddedImage = await out.embedJpg(jpegBytes);
+      const newPage = out.addPage([baseViewport.width, baseViewport.height]);
+      newPage.drawImage(embeddedImage, {
+        x: 0,
+        y: 0,
+        width: baseViewport.width,
+        height: baseViewport.height,
+      });
     }
 
-    const dataUrl = canvas.toDataURL('image/jpeg', quality);
-    const jpegBytes = await fetch(dataUrl).then((r) => r.arrayBuffer());
-    const embeddedImage = await out.embedJpg(jpegBytes);
-    const newPage = out.addPage([baseViewport.width, baseViewport.height]);
-    newPage.drawImage(embeddedImage, {
-      x: 0,
-      y: 0,
-      width: baseViewport.width,
-      height: baseViewport.height,
-    });
+    return out.save({ useObjectStreams: true });
+  } finally {
+    try {
+      await pdf.cleanup();
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      await loadingTask.destroy();
+    } catch {
+      // ignore destroy error
+    }
   }
-
-  return out.save({ useObjectStreams: true });
 }

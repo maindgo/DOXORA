@@ -78,9 +78,20 @@ function makeSnippet(text: string, fallback = 'No selectable text detected in th
   return singleLine.length <= 240 ? singleLine : `${singleLine.slice(0, 237)}...`;
 }
 
-export function getDocumentExtension(filename: string): DocumentExtension | null {
+export function getDocumentExtension(filename: string, mimeType?: string): DocumentExtension | null {
   const ext = filename.split('.').pop()?.toLowerCase() as DocumentExtension | undefined;
-  return ext && ALLOWED_UPLOAD_EXTENSIONS.includes(ext) ? ext : null;
+  if (ext && ALLOWED_UPLOAD_EXTENSIONS.includes(ext)) return ext;
+  const mime = (mimeType || '').toLowerCase().split(';')[0].trim();
+  if (mime === 'application/pdf') return 'pdf';
+  if (mime === 'text/plain') return 'txt';
+  if (mime === 'text/csv') return 'csv';
+  if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'docx';
+  if (mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') return 'xlsx';
+  if (mime === 'application/vnd.ms-excel') return 'xls';
+  if (mime === 'image/png') return 'png';
+  if (mime === 'image/jpeg' || mime === 'image/jpg') return 'jpg';
+  if (mime === 'image/webp') return 'webp';
+  return null;
 }
 
 export function isImageOrScreenshotFile(file: File): boolean {
@@ -164,11 +175,25 @@ async function decodeImageToCanvasBlob(
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return Promise.resolve(null);
+    if (!ctx) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return Promise.resolve(null);
+    }
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(source, 0, 0, width, height);
-    return new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), targetMime, quality));
+    return new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(
+        (b) => {
+          canvas.width = 0;
+          canvas.height = 0;
+          resolve(b);
+        },
+        targetMime,
+        quality,
+      ),
+    );
   };
 
   if (typeof createImageBitmap === 'function') {
@@ -446,7 +471,7 @@ export async function extractFileFast(
   options?: { renderPdfThumb?: boolean; skipServerOcrForImages?: boolean },
 ): Promise<FastExtractionResult> {
   const workingFile = await normalizeScreenshotOrFile(file);
-  const ext = getDocumentExtension(workingFile.name);
+  const ext = getDocumentExtension(workingFile.name, workingFile.type);
   if (!ext) {
     throw new Error(
       'Unsupported file format. Upload PDF, DOCX, TXT, CSV, XLSX, XLS, or any image/screenshot (PNG, JPG, WEBP, BMP, GIF, AVIF).',

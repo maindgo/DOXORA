@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { triggerBlobDownload } from '../lib/apiClient';
+import { formatAppError } from '../lib/appErrors';
 import {
   compressPdfBuffer,
   mergePdfBuffers,
@@ -109,7 +110,7 @@ export function PdfToolsPage() {
       setPageCount(rendered.pageCount);
       setPreviews(rendered.previews);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to read PDF file.');
+      setError(formatAppError(err, 'Unable to read PDF file.'));
       setBusy(false);
     }
   };
@@ -147,7 +148,7 @@ export function PdfToolsPage() {
       );
       await logActivity('pdf_tool', `Merged ${mergeFiles.length} PDFs`, '', zipFileName);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'PDF merge failed.');
+      setError(formatAppError(err, 'PDF merge failed.'));
     } finally {
       setBusy(false);
     }
@@ -175,7 +176,7 @@ export function PdfToolsPage() {
       );
       await logActivity('pdf_tool', `Split ${activeFileName} into ${parts.length} parts`, '', zipFileName);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'PDF split failed.');
+      setError(formatAppError(err, 'PDF split failed.'));
     } finally {
       setBusy(false);
     }
@@ -197,7 +198,7 @@ export function PdfToolsPage() {
       );
       await logActivity('pdf_tool', `Compressed ${activeFileName}`, '', activeFileName);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'PDF compression failed.');
+      setError(formatAppError(err, 'PDF compression failed.'));
     } finally {
       setBusy(false);
     }
