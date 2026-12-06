@@ -117,7 +117,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'maintenanceMode', 'maintenanceMessage', 'maintenanceSchedule',
           'maintenanceUpdateItems', 'announcementEnabled',
-          'announcementText', 'phase2Visible', 'updatedByUid', 'updatedAt'
+          'announcementText', 'phase2Visible',
+          'appUpdateEnabled', 'appUpdateVersion', 'appUpdateTitle',
+          'appUpdateMessage', 'appUpdateUrl', 'appUpdateForce',
+          'updatedByUid', 'updatedAt'
         ])
         && data.id == 'platformConfig'
         && data.maintenanceMode is bool
@@ -131,6 +134,12 @@ service cloud.firestore {
         && data.announcementEnabled is bool
         && data.announcementText is string && data.announcementText.size() <= 500
         && data.phase2Visible is bool
+        && (!('appUpdateEnabled' in data) || data.appUpdateEnabled is bool)
+        && (!('appUpdateVersion' in data) || (data.appUpdateVersion is string && data.appUpdateVersion.size() <= 40))
+        && (!('appUpdateTitle' in data) || (data.appUpdateTitle is string && data.appUpdateTitle.size() <= 160))
+        && (!('appUpdateMessage' in data) || (data.appUpdateMessage is string && data.appUpdateMessage.size() <= 600))
+        && (!('appUpdateUrl' in data) || (data.appUpdateUrl is string && data.appUpdateUrl.size() <= 1000 && (data.appUpdateUrl == '' || data.appUpdateUrl.matches('^https?://.*'))))
+        && (!('appUpdateForce' in data) || data.appUpdateForce is bool)
         && isValidId(data.updatedByUid)
         && data.updatedAt is timestamp;
     }

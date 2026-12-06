@@ -455,17 +455,24 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         prompt: prompt.trim(),
         sourceText: (refDoc?.extractedText || '').slice(0, 60000),
       });
+      if (typeof res?.content !== 'string' || !res.content.trim()) {
+        throw new Error('AI returned an empty draft. Please try refining your instructions.');
+      }
+      const nextTitle =
+        typeof res.title === 'string' && res.title.trim()
+          ? res.title.trim()
+          : title.trim() || `${templateType} Draft`;
       setActiveDraftId('');
-      setTitle(res.title);
+      setTitle(nextTitle);
       updateContentWithHistory(res.content);
-      setStatus(`Generated "${res.title}" with Gemini AI. Edit freely or download in any format.`);
+      setStatus(`Generated "${nextTitle}" with Gemini AI. Edit freely or download in any format.`);
       scrollEditorIntoViewOnMobile();
       void incrementAiUsage().catch(() => undefined);
       void logActivity(
         'create',
-        `Generated ${templateType}: ${res.title}`,
+        `Generated ${templateType}: ${nextTitle}`,
         refDoc?.id || '',
-        res.title,
+        nextTitle,
         'AI Document Creator (Beta)',
       ).catch(() => undefined);
     } catch (err) {
@@ -495,6 +502,9 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         instruction,
         tone,
       });
+      if (typeof res?.content !== 'string' || !res.content.trim()) {
+        throw new Error('AI returned an empty edit result. Your original draft was preserved.');
+      }
       updateContentWithHistory(res.content);
       if (!customInstruction) setAiEditInstruction('');
       setStatus(`Applied AI edit: "${instruction.slice(0, 70)}${instruction.length > 70 ? '...' : ''}"`);

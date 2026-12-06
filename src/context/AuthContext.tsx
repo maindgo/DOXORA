@@ -26,7 +26,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { deleteObject, ref } from 'firebase/storage';
-import { apiGetJson, setGuestTokenGetter, setGuestTokenRefresher } from '../lib/apiClient';
+import { apiGetJson, resolveApiUrl, setGuestTokenGetter, setGuestTokenRefresher } from '../lib/apiClient';
 import {
   auth,
   authPersistenceReady,
@@ -41,6 +41,9 @@ import {
 } from '../lib/firebase';
 import {
   DEFAULT_ANNOUNCEMENT_TEXT,
+  DEFAULT_APP_UPDATE_MESSAGE,
+  DEFAULT_APP_UPDATE_TITLE,
+  DEFAULT_APP_UPDATE_VERSION,
   DEFAULT_MAINTENANCE_MESSAGE,
   DEFAULT_MAINTENANCE_SCHEDULE,
   DEFAULT_MAINTENANCE_UPDATE_ITEMS,
@@ -91,6 +94,12 @@ const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   announcementEnabled: true,
   announcementText: DEFAULT_ANNOUNCEMENT_TEXT,
   phase2Visible: true,
+  appUpdateEnabled: false,
+  appUpdateVersion: DEFAULT_APP_UPDATE_VERSION,
+  appUpdateTitle: DEFAULT_APP_UPDATE_TITLE,
+  appUpdateMessage: DEFAULT_APP_UPDATE_MESSAGE,
+  appUpdateUrl: '',
+  appUpdateForce: false,
   updatedByUid: '',
   updatedAt: null,
 };
@@ -327,7 +336,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 12000);
       try {
-        return await fetch(`/api/auth/guest?t=${Date.now()}`, {
+        return await fetch(resolveApiUrl(`/api/auth/guest?t=${Date.now()}`), {
           method,
           cache: 'no-store',
           credentials: 'same-origin',
@@ -430,10 +439,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void (async () => {
       try {
         const [healthRes, platformRes, fbTest] = await Promise.all([
-          fetch('/api/health', { cache: 'no-store' })
+          fetch(resolveApiUrl('/api/health'), { cache: 'no-store' })
             .then((r) => r.json())
             .catch(() => ({ geminiConfigured: false, firebaseConfigured: isFirebaseConfigured })),
-          fetch('/api/platform-status', { cache: 'no-store' })
+          fetch(resolveApiUrl('/api/platform-status'), { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
           testFirestoreConnection(),
@@ -641,6 +650,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   announcementEnabled: true,
                   announcementText: DEFAULT_ANNOUNCEMENT_TEXT,
                   phase2Visible: true,
+                  appUpdateEnabled: false,
+                  appUpdateVersion: DEFAULT_APP_UPDATE_VERSION,
+                  appUpdateTitle: DEFAULT_APP_UPDATE_TITLE,
+                  appUpdateMessage: DEFAULT_APP_UPDATE_MESSAGE,
+                  appUpdateUrl: '',
+                  appUpdateForce: false,
                   updatedByUid: user.uid,
                   updatedAt: serverTimestamp(),
                 });

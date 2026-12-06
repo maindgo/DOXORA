@@ -165,6 +165,28 @@
         "phase2Visible": {
           "type": "boolean"
         },
+        "appUpdateEnabled": {
+          "type": "boolean"
+        },
+        "appUpdateVersion": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "appUpdateTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "appUpdateMessage": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "appUpdateUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "appUpdateForce": {
+          "type": "boolean"
+        },
         "updatedByUid": {
           "type": "string",
           "maxLength": 128

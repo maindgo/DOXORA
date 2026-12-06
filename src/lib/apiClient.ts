@@ -85,14 +85,65 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
   throw new Error('Please sign in or enter Guest Mode to access workspace tools.');
 }
 
+export function resolveApiUrl(url: string): string {
+  const base = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!base || /^https?:\/\//i.test(url)) return url;
+  return `${base}${url.startsWith('/') ? url : `/${url}`}`;
+}
+
+async function parseApiResponse<TResponse>(res: Response, fallbackLabel: string): Promise<TResponse> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const isJson = contentType.includes('application/json');
+  const rawText = await res.text().catch(() => '');
+
+  let parsed: Record<string, unknown> | null = null;
+  if (rawText && (isJson || rawText.trim().startsWith('{'))) {
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (res.status === 405) {
+    throw new Error(
+      'AI server endpoint returned HTTP 405 (Method Not Allowed). Please refresh the page or redeploy the app so the /api backend is active.',
+    );
+  }
+
+  if (!res.ok) {
+    const errMsg = typeof parsed?.error === 'string' && parsed.error.trim() ? parsed.error.trim() : '';
+    if (errMsg) {
+      throw new Error(errMsg);
+    }
+    if (contentType.includes('text/html')) {
+      throw new Error(
+        'Server session check interrupted this request. Please reload the page and try again.',
+      );
+    }
+    throw new Error(`${fallbackLabel} (${res.status})`);
+  }
+
+  if (!parsed) {
+    throw new Error(
+      contentType.includes('text/html')
+        ? 'Your browser session needs to be refreshed. Please reload the page and try again.'
+        : 'Server returned an unexpected response format. Please refresh and try again.',
+    );
+  }
+
+  return parsed as TResponse;
+}
+
 async function fetchWithGuestRefresh(
   input: string,
   buildInit: (headers: Record<string, string>) => RequestInit,
 ): Promise<Response> {
+  const targetUrl = resolveApiUrl(input);
   const headers = await getAuthHeaders();
   let res: Response;
   try {
-    res = await fetchWithTimeout(input, buildInit(headers));
+    res = await fetchWithTimeout(targetUrl, buildInit(headers));
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === 'AbortError';
     if (isAbort) {
@@ -101,7 +152,7 @@ async function fetchWithGuestRefresh(
     // Retry once after a short delay for transient mobile/network hiccups
     await new Promise((resolve) => setTimeout(resolve, 450));
     try {
-      res = await fetchWithTimeout(input, buildInit(headers));
+      res = await fetchWithTimeout(targetUrl, buildInit(headers));
     } catch (retryErr) {
       const retryAbort = retryErr instanceof DOMException && retryErr.name === 'AbortError';
       if (retryAbort) {
@@ -117,7 +168,7 @@ async function fetchWithGuestRefresh(
       try {
         const freshToken = await activeUser.getIdToken(true);
         if (freshToken) {
-          res = await fetchWithTimeout(input, buildInit({ Authorization: `Bearer ${freshToken}` }));
+          res = await fetchWithTimeout(targetUrl, buildInit({ Authorization: `Bearer ${freshToken}` }));
           return res;
         }
       } catch {
@@ -129,7 +180,7 @@ async function fetchWithGuestRefresh(
         const nextToken = await guestTokenRefresher();
         if (nextToken) {
           try {
-            res = await fetchWithTimeout(input, buildInit({ Authorization: `Bearer ${nextToken}` }));
+            res = await fetchWithTimeout(targetUrl, buildInit({ Authorization: `Bearer ${nextToken}` }));
           } catch {
             throw new Error(
               'Network error while connecting to DOXORA AI server. Please check your connection and retry.',
@@ -147,11 +198,7 @@ export async function apiGetJson<TResponse>(url: string): Promise<TResponse> {
     method: 'GET',
     headers: authHeaders,
   }));
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
-  }
-  return data as TResponse;
+  return parseApiResponse<TResponse>(res, 'Request failed');
 }
 
 export async function apiPostJson<TResponse>(
@@ -166,12 +213,7 @@ export async function apiPostJson<TResponse>(
     },
     body: JSON.stringify(payload),
   }));
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
-  }
-  return data as TResponse;
+  return parseApiResponse<TResponse>(res, 'Request failed');
 }
 
 export async function apiExtractFile(file: File): Promise<{
@@ -193,11 +235,7 @@ export async function apiExtractFile(file: File): Promise<{
     };
   });
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `File extraction failed (${res.status})`);
-  }
-  return data;
+  return parseApiResponse(res, 'File extraction failed');
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {

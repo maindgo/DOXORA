@@ -400,6 +400,9 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
               imageMimeType: sourceText.trim() ? undefined : sourceImage?.mimeType,
             },
           );
+          if (typeof res?.translatedText !== 'string' || !res.translatedText.trim()) {
+            throw new Error('AI returned an empty translation. Please try again.');
+          }
           nextTranslations[lang] = res.translatedText;
           succeeded.push(lang);
           setTranslations({ ...nextTranslations });

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { NextFunction, Request, Response } from 'express';
 import { getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -27,6 +28,12 @@ export interface ServerPlatformConfig {
   announcementEnabled: boolean;
   announcementText: string;
   phase2Visible: boolean;
+  appUpdateEnabled: boolean;
+  appUpdateVersion: string;
+  appUpdateTitle: string;
+  appUpdateMessage: string;
+  appUpdateUrl: string;
+  appUpdateForce: boolean;
 }
 
 interface FirebaseAppletConfig {
@@ -66,6 +73,13 @@ const DEFAULT_SERVER_CONFIG: ServerPlatformConfig = {
   announcementText:
     'NEW UPDATE COMING SOON! IF YOU HAVE ANY SUGGESTIONS OR COMPLAINTS ABOUT THE APP, YOU CAN CONTACT US AT support.maindgo@gmail.com. FEEL FREE TO SHARE YOUR OPINIONS WITH US. WE APPRECIATE YOUR SUGGESTIONS!',
   phase2Visible: true,
+  appUpdateEnabled: false,
+  appUpdateVersion: 'v1.1.0',
+  appUpdateTitle: 'New DOXORA APK Update Available',
+  appUpdateMessage:
+    'A newer version of the DOXORA Android app is ready. Download and install the latest APK package for bug fixes, faster document processing, and new tools.',
+  appUpdateUrl: '',
+  appUpdateForce: false,
 };
 
 function getGuestSigningSecret(): string {
@@ -170,19 +184,50 @@ function checkGuestRateLimit(guestId: string): boolean {
 
 export function getFirebaseConfig(): FirebaseAppletConfig | null {
   if (cachedConfig) return cachedConfig;
-  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-  if (!fs.existsSync(configPath)) return null;
-  try {
-    const raw = fs.readFileSync(configPath, 'utf-8');
-    const parsed = JSON.parse(raw) as FirebaseAppletConfig;
-    if (!parsed.projectId || parsed.projectId === 'remixed-project-id') {
-      return null;
+
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidatePaths = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(moduleDir, '../../firebase-applet-config.json'),
+  ];
+
+  for (const configPath of candidatePaths) {
+    if (!fs.existsSync(configPath)) continue;
+    try {
+      const raw = fs.readFileSync(configPath, 'utf-8');
+      const parsed = JSON.parse(raw) as FirebaseAppletConfig;
+      if (parsed.projectId && parsed.projectId !== 'remixed-project-id') {
+        cachedConfig = parsed;
+        return cachedConfig;
+      }
+    } catch {
+      // try next candidate
     }
-    cachedConfig = parsed;
-    return cachedConfig;
-  } catch {
-    return null;
   }
+
+  const envProjectId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
+  if (envProjectId && envProjectId !== 'remixed-project-id') {
+    cachedConfig = {
+      projectId: envProjectId,
+      firestoreDatabaseId: (
+        process.env.FIREBASE_DATABASE_ID ||
+        process.env.VITE_FIREBASE_DATABASE_ID ||
+        ''
+      ).trim() || undefined,
+      storageBucket: (
+        process.env.FIREBASE_STORAGE_BUCKET ||
+        process.env.VITE_FIREBASE_STORAGE_BUCKET ||
+        ''
+      ).trim() || undefined,
+    };
+    return cachedConfig;
+  }
+
+  return null;
 }
 
 function getFirestoreRestBaseUrl(): string | null {
@@ -290,6 +335,24 @@ export async function fetchPlatformConfigFromFirestore(
         DEFAULT_SERVER_CONFIG.announcementText,
       ),
       phase2Visible: readRestBool(fields, 'phase2Visible', true),
+      appUpdateEnabled: readRestBool(fields, 'appUpdateEnabled', false),
+      appUpdateVersion: readRestString(
+        fields,
+        'appUpdateVersion',
+        DEFAULT_SERVER_CONFIG.appUpdateVersion,
+      ),
+      appUpdateTitle: readRestString(
+        fields,
+        'appUpdateTitle',
+        DEFAULT_SERVER_CONFIG.appUpdateTitle,
+      ),
+      appUpdateMessage: readRestString(
+        fields,
+        'appUpdateMessage',
+        DEFAULT_SERVER_CONFIG.appUpdateMessage,
+      ),
+      appUpdateUrl: readRestString(fields, 'appUpdateUrl', ''),
+      appUpdateForce: readRestBool(fields, 'appUpdateForce', false),
     };
     cachedPlatformConfig = { value, fetchedAt: now };
     return value;

@@ -6,6 +6,8 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Download,
+  ExternalLink,
   Eye,
   LayoutDashboard,
   Megaphone,
@@ -16,6 +18,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   UserCheck,
   UserMinus,
   Users,
@@ -36,6 +39,9 @@ import {
 import { db } from '../lib/firebase';
 import {
   DEFAULT_ANNOUNCEMENT_TEXT,
+  DEFAULT_APP_UPDATE_MESSAGE,
+  DEFAULT_APP_UPDATE_TITLE,
+  DEFAULT_APP_UPDATE_VERSION,
   DEFAULT_MAINTENANCE_MESSAGE,
   DEFAULT_MAINTENANCE_SCHEDULE,
   DEFAULT_MAINTENANCE_UPDATE_ITEMS,
@@ -57,6 +63,7 @@ export type AdminSectionId =
   | 'maintenance'
   | 'phase2'
   | 'announcement'
+  | 'appUpdate'
   | 'settings';
 
 const ADMIN_TABS: {
@@ -71,6 +78,7 @@ const ADMIN_TABS: {
   { id: 'maintenance', label: 'Maintenance Control', icon: Wrench },
   { id: 'phase2', label: 'Phase 2 Updates', icon: Rocket },
   { id: 'announcement', label: 'Announcement Settings', icon: Megaphone },
+  { id: 'appUpdate', label: 'App Update (APK)', icon: Smartphone },
   { id: 'settings', label: 'Admin Settings', icon: Settings },
 ];
 
@@ -172,6 +180,22 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
     platformConfig.announcementText || DEFAULT_ANNOUNCEMENT_TEXT,
   );
   const [phase2VisibleDraft, setPhase2VisibleDraft] = useState(platformConfig.phase2Visible);
+  const [appUpdateEnabledDraft, setAppUpdateEnabledDraft] = useState(
+    Boolean(platformConfig.appUpdateEnabled),
+  );
+  const [appUpdateVersionDraft, setAppUpdateVersionDraft] = useState(
+    platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION,
+  );
+  const [appUpdateTitleDraft, setAppUpdateTitleDraft] = useState(
+    platformConfig.appUpdateTitle || DEFAULT_APP_UPDATE_TITLE,
+  );
+  const [appUpdateMessageDraft, setAppUpdateMessageDraft] = useState(
+    platformConfig.appUpdateMessage || DEFAULT_APP_UPDATE_MESSAGE,
+  );
+  const [appUpdateUrlDraft, setAppUpdateUrlDraft] = useState(platformConfig.appUpdateUrl || '');
+  const [appUpdateForceDraft, setAppUpdateForceDraft] = useState(
+    Boolean(platformConfig.appUpdateForce),
+  );
   const [settingsReason, setSettingsReason] = useState('');
 
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
@@ -188,6 +212,12 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
     setAnnounceEnabledDraft(platformConfig.announcementEnabled);
     setAnnounceTextDraft(platformConfig.announcementText || DEFAULT_ANNOUNCEMENT_TEXT);
     setPhase2VisibleDraft(platformConfig.phase2Visible);
+    setAppUpdateEnabledDraft(Boolean(platformConfig.appUpdateEnabled));
+    setAppUpdateVersionDraft(platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION);
+    setAppUpdateTitleDraft(platformConfig.appUpdateTitle || DEFAULT_APP_UPDATE_TITLE);
+    setAppUpdateMessageDraft(platformConfig.appUpdateMessage || DEFAULT_APP_UPDATE_MESSAGE);
+    setAppUpdateUrlDraft(platformConfig.appUpdateUrl || '');
+    setAppUpdateForceDraft(Boolean(platformConfig.appUpdateForce));
   }, [platformConfig]);
 
   // Subscribe to Admin collections when verified admin is active
@@ -442,6 +472,12 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
           announcementEnabled: platformConfig.announcementEnabled,
           announcementText: platformConfig.announcementText || DEFAULT_ANNOUNCEMENT_TEXT,
           phase2Visible: platformConfig.phase2Visible,
+          appUpdateEnabled: Boolean(platformConfig.appUpdateEnabled),
+          appUpdateVersion: platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION,
+          appUpdateTitle: platformConfig.appUpdateTitle || DEFAULT_APP_UPDATE_TITLE,
+          appUpdateMessage: platformConfig.appUpdateMessage || DEFAULT_APP_UPDATE_MESSAGE,
+          appUpdateUrl: platformConfig.appUpdateUrl || '',
+          appUpdateForce: Boolean(platformConfig.appUpdateForce),
         },
         auditAction: nextMaintState ? 'maintenance_enabled' : 'maintenance_disabled',
         reason: maintReason,
@@ -471,6 +507,12 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
       announcementEnabled: boolean;
       announcementText: string;
       phase2Visible: boolean;
+      appUpdateEnabled: boolean;
+      appUpdateVersion: string;
+      appUpdateTitle: string;
+      appUpdateMessage: string;
+      appUpdateUrl: string;
+      appUpdateForce: boolean;
     }>,
   ) => {
     setActionBusy(true);
@@ -490,6 +532,20 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
           announcementEnabled: overrides?.announcementEnabled ?? announceEnabledDraft,
           announcementText: overrides?.announcementText ?? announceTextDraft,
           phase2Visible: overrides?.phase2Visible ?? phase2VisibleDraft,
+          appUpdateEnabled:
+            overrides?.appUpdateEnabled ?? Boolean(platformConfig.appUpdateEnabled),
+          appUpdateVersion:
+            overrides?.appUpdateVersion ??
+            (platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION),
+          appUpdateTitle:
+            overrides?.appUpdateTitle ??
+            (platformConfig.appUpdateTitle || DEFAULT_APP_UPDATE_TITLE),
+          appUpdateMessage:
+            overrides?.appUpdateMessage ??
+            (platformConfig.appUpdateMessage || DEFAULT_APP_UPDATE_MESSAGE),
+          appUpdateUrl: overrides?.appUpdateUrl ?? (platformConfig.appUpdateUrl || ''),
+          appUpdateForce:
+            overrides?.appUpdateForce ?? Boolean(platformConfig.appUpdateForce),
         },
         auditAction: 'settings_updated',
         reason: settingsReason.trim() || reasonLabel,
@@ -505,6 +561,41 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
     } finally {
       setActionBusy(false);
     }
+  };
+
+  const handleSaveAppUpdateSettings = async (nextEnabledOverride?: boolean) => {
+    const effectiveEnabled = nextEnabledOverride ?? appUpdateEnabledDraft;
+    const cleanUrl = appUpdateUrlDraft.trim();
+    if (effectiveEnabled && !/^https?:\/\/.+/i.test(cleanUrl)) {
+      setToast({
+        kind: 'error',
+        text: 'Enter a valid https:// or http:// APK download URL before enabling the update popup.',
+      });
+      return;
+    }
+    if (cleanUrl && !/^https?:\/\/.+/i.test(cleanUrl)) {
+      setToast({
+        kind: 'error',
+        text: 'APK download link must start with https:// or http://.',
+      });
+      return;
+    }
+    if (nextEnabledOverride !== undefined) {
+      setAppUpdateEnabledDraft(nextEnabledOverride);
+    }
+    await handleSavePlatformSettings(
+      effectiveEnabled
+        ? `Enabled In-App APK Update popup (${appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION})`
+        : 'Disabled In-App APK Update popup',
+      {
+        appUpdateEnabled: effectiveEnabled,
+        appUpdateVersion: appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION,
+        appUpdateTitle: appUpdateTitleDraft.trim() || DEFAULT_APP_UPDATE_TITLE,
+        appUpdateMessage: appUpdateMessageDraft.trim() || DEFAULT_APP_UPDATE_MESSAGE,
+        appUpdateUrl: cleanUrl,
+        appUpdateForce: appUpdateForceDraft,
+      },
+    );
   };
 
   const maxStatusChartVal = Math.max(
@@ -614,6 +705,13 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                     tone: platformConfig.maintenanceMode
                       ? 'text-amber-600 dark:text-amber-400'
                       : 'text-emerald-600 dark:text-emerald-400',
+                  },
+                  {
+                    label: 'APK Update Popup',
+                    value: platformConfig.appUpdateEnabled ? 'ON' : 'OFF',
+                    tone: platformConfig.appUpdateEnabled
+                      ? 'text-[#2563EB] dark:text-[#60A5FA]'
+                      : 'text-slate-600 dark:text-slate-300',
                   },
                   { label: 'Recent Security Alerts', value: metrics.recentAlerts.length, tone: 'text-red-600 dark:text-red-400' },
                 ].map((stat) => (
@@ -1577,7 +1675,212 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
             </div>
           )}
 
-          {/* 8. ADMIN SETTINGS */}
+          {/* 8. IN-APP APK UPDATE CONTROL */}
+          {section === 'appUpdate' && (
+            <div className="space-y-5">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-display text-base font-bold text-[#111827] dark:text-white">
+                        In-App APK Update Popup Control
+                      </h2>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                          platformConfig.appUpdateEnabled
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {platformConfig.appUpdateEnabled ? 'LIVE FOR USERS' : 'DISABLED'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#64748B] dark:text-slate-400">
+                      Turn this on whenever you publish a new Android APK build. Users inside the
+                      app see an update popup with a direct download button instead of an automatic
+                      store update.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void handleSaveAppUpdateSettings(!appUpdateEnabledDraft)}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                      appUpdateEnabledDraft
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {appUpdateEnabledDraft ? 'Update Popup: ENABLED' : 'Update Popup: DISABLED'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#64748B]">
+                      New App Version Label
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={appUpdateVersionDraft}
+                      onChange={(e) => setAppUpdateVersionDraft(e.target.value)}
+                      placeholder="e.g. v1.2.0"
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#64748B]">
+                      APK Download Link (https://...)
+                    </label>
+                    <input
+                      type="url"
+                      maxLength={1000}
+                      value={appUpdateUrlDraft}
+                      onChange={(e) => setAppUpdateUrlDraft(e.target.value)}
+                      placeholder="https://github.com/.../doxora-latest.apk"
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[#64748B]">
+                    Popup Title
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={appUpdateTitleDraft}
+                    onChange={(e) => setAppUpdateTitleDraft(e.target.value)}
+                    placeholder="New DOXORA APK Update Available"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[#64748B]">
+                    What&apos;s New / Update Message
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={600}
+                    value={appUpdateMessageDraft}
+                    onChange={(e) => setAppUpdateMessageDraft(e.target.value)}
+                    placeholder="Describe bug fixes, new AI tools, or improvements in this APK release..."
+                    className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold text-[#111827] dark:text-white">
+                      Mandatory Update Mode
+                    </p>
+                    <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                      When enabled, users cannot dismiss the popup with &ldquo;Remind Me Later&rdquo;
+                      and must tap Download. (Admin always retains bypass access.)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAppUpdateForceDraft((v) => !v)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold shrink-0 cursor-pointer ${
+                      appUpdateForceDraft
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {appUpdateForceDraft ? 'Mandatory ON' : 'Optional (Dismissible)'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppUpdateVersionDraft(DEFAULT_APP_UPDATE_VERSION);
+                      setAppUpdateTitleDraft(DEFAULT_APP_UPDATE_TITLE);
+                      setAppUpdateMessageDraft(DEFAULT_APP_UPDATE_MESSAGE);
+                    }}
+                    className="text-xs font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                  >
+                    Reset text to defaults
+                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void handleSaveAppUpdateSettings()}
+                      className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
+                    >
+                      {actionBusy ? 'Saving...' : 'Save App Update Settings'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Popup Preview */}
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-[#111827] dark:text-white">
+                    Live Popup Preview (User Device View)
+                  </h3>
+                  <span className="text-[11px] font-medium text-[#64748B] dark:text-slate-400">
+                    {appUpdateEnabledDraft
+                      ? 'Visible to all Web & APK users'
+                      : 'Currently hidden from users'}
+                  </span>
+                </div>
+
+                <div className="max-w-md mx-auto bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-lg overflow-hidden">
+                  <div className="px-4 py-3.5 bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] text-white flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-100">
+                          App Update Available
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-white/20 font-mono text-[10px] font-semibold">
+                          {appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-blue-100 truncate">DOXORA Android APK Package</p>
+                    </div>
+                  </div>
+                  <div className="p-4 space-y-2.5">
+                    <p className="font-display text-base font-bold text-[#111827] dark:text-white">
+                      {appUpdateTitleDraft.trim() || DEFAULT_APP_UPDATE_TITLE}
+                    </p>
+                    <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+                      {appUpdateMessageDraft.trim() || DEFAULT_APP_UPDATE_MESSAGE}
+                    </p>
+                  </div>
+                  <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 flex flex-col gap-2">
+                    <div className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold">
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        Download Updated Version (
+                        {appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION})
+                      </span>
+                      <ExternalLink className="w-3 h-3 opacity-80" />
+                    </div>
+                    {!appUpdateForceDraft && (
+                      <p className="text-center text-[11px] text-[#64748B] dark:text-slate-400">
+                        Remind Me Later button will also be shown
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 9. ADMIN SETTINGS */}
           {section === 'settings' && (
             <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
               <h2 className="font-display text-base font-bold text-[#111827] dark:text-white">
@@ -1598,6 +1901,14 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                   <p className="text-[#64748B]">Announcement Banner</p>
                   <p className="font-semibold text-sm">
                     {platformConfig.announcementEnabled ? 'Enabled' : 'Disabled'}
+                  </p>
+                </div>
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
+                  <p className="text-[#64748B]">In-App APK Update Popup</p>
+                  <p className="font-semibold text-sm">
+                    {platformConfig.appUpdateEnabled
+                      ? `Enabled (${platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION})`
+                      : 'Disabled'}
                   </p>
                 </div>
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
@@ -1644,6 +1955,13 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                   className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Maintenance Controls
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection('appUpdate')}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  App Update (APK)
                 </button>
               </div>
             </div>

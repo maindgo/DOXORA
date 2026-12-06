@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
+import { AppUpdatePopup } from './components/AppUpdatePopup';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
@@ -79,31 +80,32 @@ function AppRouter() {
   );
 
   // Global Maintenance Mode gate: blocks normal users and guests, preserves admin login & admin bypass
-  if (platformConfig.maintenanceMode) {
-    if (!authReady) {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1120]">
-          <div className="text-sm font-medium text-[#64748B] dark:text-slate-400">
-            Checking platform availability...
+  const renderView = () => {
+    if (platformConfig.maintenanceMode) {
+      if (!authReady) {
+        return (
+          <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1120]">
+            <div className="text-sm font-medium text-[#64748B] dark:text-slate-400">
+              Checking platform availability...
+            </div>
           </div>
-        </div>
-      );
-    }
-    if (!isAdmin) {
-      if (path === '/login') {
-        return <AuthPage mode="login" onNavigate={navigate} />;
+        );
       }
-      return <MaintenancePage onNavigate={navigate} />;
+      if (!isAdmin) {
+        if (path === '/login') {
+          return <AuthPage mode="login" onNavigate={navigate} />;
+        }
+        return <MaintenancePage onNavigate={navigate} />;
+      }
     }
-  }
 
-  // Public routes
-  if (path === '/' || path === '') {
-    return <LandingPage onNavigate={navigate} />;
-  }
-  if (path === '/pricing') {
-    return <PricingPage onNavigate={navigate} />;
-  }
+    // Public routes
+    if (path === '/' || path === '') {
+      return <LandingPage onNavigate={navigate} />;
+    }
+    if (path === '/pricing') {
+      return <PricingPage onNavigate={navigate} />;
+    }
   if (path === '/login') {
     if ((isGuest || authReady) && isSignedIn) {
       if (accountRestriction.blocked && !isAdmin) {
@@ -210,18 +212,26 @@ function AppRouter() {
     }
   };
 
+    return (
+      <WorkspaceShell currentPath={path} onNavigate={navigate}>
+        <Suspense
+          fallback={
+            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-[#64748B] dark:text-slate-400">
+              Loading workspace module...
+            </div>
+          }
+        >
+          {renderWorkspacePage()}
+        </Suspense>
+      </WorkspaceShell>
+    );
+  };
+
   return (
-    <WorkspaceShell currentPath={path} onNavigate={navigate}>
-      <Suspense
-        fallback={
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-[#64748B] dark:text-slate-400">
-            Loading workspace module...
-          </div>
-        }
-      >
-        {renderWorkspacePage()}
-      </Suspense>
-    </WorkspaceShell>
+    <>
+      {renderView()}
+      <AppUpdatePopup currentPath={path} />
+    </>
   );
 }
 

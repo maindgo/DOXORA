@@ -134,6 +134,10 @@ export const DEFAULT_MAINTENANCE_UPDATE_ITEMS: string[] = [
   'Infrastructure preparation for upcoming Phase 2 document tools',
   'General performance improvements and stability refinements',
 ];
+export const DEFAULT_APP_UPDATE_VERSION = 'v1.1.0';
+export const DEFAULT_APP_UPDATE_TITLE = 'New DOXORA APK Update Available';
+export const DEFAULT_APP_UPDATE_MESSAGE =
+  'A newer version of the DOXORA Android app is ready. Download and install the latest APK package for bug fixes, faster document processing, and new tools.';
 
 export interface UserProfile {
   uid: string;
@@ -166,6 +170,12 @@ export interface PlatformConfig {
   announcementEnabled: boolean;
   announcementText: string;
   phase2Visible: boolean;
+  appUpdateEnabled?: boolean;
+  appUpdateVersion?: string;
+  appUpdateTitle?: string;
+  appUpdateMessage?: string;
+  appUpdateUrl?: string;
+  appUpdateForce?: boolean;
   updatedByUid: string;
   updatedAt: unknown;
 }
