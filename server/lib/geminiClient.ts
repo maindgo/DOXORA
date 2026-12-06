@@ -120,14 +120,18 @@ export async function generateContentWithRetry(
 
   let lastError: unknown;
   try {
-    return await withTimeout(
+    const primaryRes = await withTimeout(
       ai.models.generateContent({
         ...params,
         model: primaryModel,
       }),
-      18000,
+      35000,
       primaryModel,
     );
+    if ((primaryRes.text ?? '').trim() || primaryModel === GEMINI_FALLBACK_MODEL) {
+      return primaryRes;
+    }
+    lastError = new Error('Primary AI model returned an empty response.');
   } catch (err) {
     lastError = err;
     const msg = err instanceof Error ? err.message : String(err);
@@ -136,39 +140,22 @@ export async function generateContentWithRetry(
     }
   }
 
-  // Fallback immediately to fast flash-lite model when primary model is slow or congested
+  // Brief cooldown before falling back to fast free-tier flash-lite model
   if (primaryModel !== GEMINI_FALLBACK_MODEL) {
+    await new Promise((resolve) => setTimeout(resolve, 900));
     const fallbackConfig = params.config ? { ...params.config } : undefined;
     if (fallbackConfig?.thinkingConfig) {
       fallbackConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
     }
-    try {
-      return await withTimeout(
-        ai.models.generateContent({
-          ...params,
-          model: GEMINI_FALLBACK_MODEL,
-          config: fallbackConfig,
-        }),
-        25000,
-        GEMINI_FALLBACK_MODEL,
-      );
-    } catch (fallbackErr) {
-      lastError = fallbackErr;
-      const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
-      if (isRetryableOrFallbackFailure(fallbackMsg)) {
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        return await withTimeout(
-          ai.models.generateContent({
-            ...params,
-            model: GEMINI_FALLBACK_MODEL,
-            config: fallbackConfig,
-          }),
-          25000,
-          GEMINI_FALLBACK_MODEL,
-        );
-      }
-      throw fallbackErr;
-    }
+    return await withTimeout(
+      ai.models.generateContent({
+        ...params,
+        model: GEMINI_FALLBACK_MODEL,
+        config: fallbackConfig,
+      }),
+      25000,
+      GEMINI_FALLBACK_MODEL,
+    );
   }
 
   throw lastError;

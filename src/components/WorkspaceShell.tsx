@@ -62,7 +62,7 @@ export const WORKSPACE_NAV_ITEMS: NavItem[] = [
   { path: '/app/quiz', label: 'AI Quiz Generator', group: 'AI & More Tools', icon: GraduationCap, comingSoon: true },
 
   // Account
-  { path: '/app/plans', label: 'Plans & Quotas', group: 'Account', icon: CreditCard, comingSoon: true },
+  { path: '/app/plans', label: 'VIP Plans & Pricing', group: 'Account', icon: CreditCard, comingSoon: true },
   { path: '/app/settings', label: 'Profile & Settings', group: 'Account', icon: Settings },
 
   // Administration (Admin verified only)

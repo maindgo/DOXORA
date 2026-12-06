@@ -1084,10 +1084,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     themePreference?: 'light' | 'dark' | 'system';
     plan?: PlanTierId;
   }) => {
+    if (updates.plan && updates.plan !== 'free') {
+      throw new Error('Paid VIP plans are currently under progress and cannot be activated yet.');
+    }
     if (isGuest) {
       setGuestSession((prev) => {
         if (!prev) return prev;
-        const nextPlan = updates.plan ? PLAN_CONFIGS[updates.plan] : null;
+        const nextPlan = updates.plan === 'free' ? PLAN_CONFIGS.free : null;
         return {
           ...prev,
           profile: {
@@ -1110,8 +1113,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!firebaseUser || !db) return;
     const path = `users/${firebaseUser.uid}`;
     try {
-      if (updates.plan) {
-        const nextPlan = PLAN_CONFIGS[updates.plan];
+      if (updates.plan === 'free') {
+        const nextPlan = PLAN_CONFIGS.free;
         await updateDoc(doc(db, 'users', firebaseUser.uid), {
           plan: nextPlan.id,
           storageLimitBytes: nextPlan.storageLimitBytes,

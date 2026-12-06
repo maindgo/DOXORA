@@ -4,7 +4,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { formatAppError } from '../lib/appErrors';
-import { formatBytes, PLAN_CONFIGS, type PlanTierId } from '../types/doxora';
+import { formatBytes, PLAN_CONFIGS } from '../types/doxora';
 
 export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const {
@@ -67,17 +67,6 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
       setDeleteOpen(false);
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handlePlanChange = async (nextPlan: PlanTierId) => {
-    setErrorMsg(null);
-    setSavedMsg(null);
-    try {
-      await updateUserProfileSettings({ plan: nextPlan });
-      setSavedMsg(`Updated workspace tier to ${PLAN_CONFIGS[nextPlan].name}.`);
-    } catch (err) {
-      setErrorMsg(formatAppError(err, 'Unable to update workspace tier.'));
     }
   };
 
@@ -190,7 +179,7 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
             onClick={() => onNavigate('/app/plans')}
             className="text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
           >
-            Compare / Switch Tier
+            View VIP Plans &amp; Pricing
           </button>
         </div>
 
@@ -209,21 +198,22 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
           </div>
         </div>
 
-        <div className="pt-2">
-          <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400 mb-1.5">
-            Active Quota Preset
-          </label>
-          <select
-            value={profile?.plan ?? 'free'}
-            onChange={(e) => void handlePlanChange(e.target.value as PlanTierId)}
-            className="w-full sm:w-64 px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-[#111827] dark:text-white">
+              VIP Upgrades (Plus, Pro, Business) · Under Progress
+            </p>
+            <p className="text-xs text-[#64748B] dark:text-slate-400">
+              Purchasing and paid features are disabled until launch. View planned pricing in VIP Plans.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/plans')}
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#111827] dark:text-slate-200 hover:border-[#2563EB] cursor-pointer whitespace-nowrap self-start sm:self-auto"
           >
-            {Object.values(PLAN_CONFIGS).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.storageLabel} · {p.aiRequestsLimit.toLocaleString()} AI ops)
-              </option>
-            ))}
-          </select>
+            Preview VIP Plans
+          </button>
         </div>
       </section>
 

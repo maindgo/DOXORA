@@ -19,6 +19,19 @@ function getVerifiedFirebaseUser() {
   return null;
 }
 
+async function fetchWithTimeout(input: string, init: RequestInit, timeoutMs = 90000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function getAuthHeaders(): Promise<Record<string, string>> {
   const user = getVerifiedFirebaseUser();
   if (user) {
@@ -30,9 +43,22 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
         };
       }
     } catch {
-      // Fall through to guest token refresh if anonymous/stale ID token fails
+      // Retry once with forced refresh when waking from mobile/browser sleep
+      try {
+        const forced = await user.getIdToken(true);
+        if (forced) {
+          return {
+            Authorization: `Bearer ${forced}`,
+          };
+        }
+      } catch {
+        // Fall through to guest token or explicit error below
+      }
     }
+  } else if (auth?.currentUser && !auth.currentUser.isAnonymous && !auth.currentUser.emailVerified) {
+    throw new Error('Please verify your email address before accessing AI document tools.');
   }
+
   const guestToken = guestTokenGetter?.();
   if (guestToken && !guestToken.startsWith('local_guest_')) {
     return {
@@ -66,28 +92,49 @@ async function fetchWithGuestRefresh(
   const headers = await getAuthHeaders();
   let res: Response;
   try {
-    res = await fetch(input, buildInit(headers));
-  } catch {
+    res = await fetchWithTimeout(input, buildInit(headers));
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
+    if (isAbort) {
+      throw new Error('AI request timed out on slow connection. Please try again with a shorter section or retry.');
+    }
     // Retry once after a short delay for transient mobile/network hiccups
     await new Promise((resolve) => setTimeout(resolve, 450));
     try {
-      res = await fetch(input, buildInit(headers));
-    } catch {
+      res = await fetchWithTimeout(input, buildInit(headers));
+    } catch (retryErr) {
+      const retryAbort = retryErr instanceof DOMException && retryErr.name === 'AbortError';
+      if (retryAbort) {
+        throw new Error('AI request timed out. Please check your connection and try again.');
+      }
       throw new Error('Network error while connecting to DOXORA AI server. Please check your connection and retry.');
     }
   }
 
-  if (res.status === 401 && !getVerifiedFirebaseUser() && guestTokenRefresher) {
-    const body = (await res.clone().json().catch(() => ({}))) as { code?: string };
-    if (body.code === 'GUEST_TOKEN_EXPIRED' || guestTokenGetter?.()) {
-      const nextToken = await guestTokenRefresher();
-      if (nextToken) {
-        try {
-          res = await fetch(input, buildInit({ Authorization: `Bearer ${nextToken}` }));
-        } catch {
-          throw new Error(
-            'Network error while connecting to DOXORA AI server. Please check your connection and retry.',
-          );
+  if (res.status === 401) {
+    const activeUser = getVerifiedFirebaseUser();
+    if (activeUser) {
+      try {
+        const freshToken = await activeUser.getIdToken(true);
+        if (freshToken) {
+          res = await fetchWithTimeout(input, buildInit({ Authorization: `Bearer ${freshToken}` }));
+          return res;
+        }
+      } catch {
+        // Fall through to original 401 response
+      }
+    } else if (guestTokenRefresher) {
+      const body = (await res.clone().json().catch(() => ({}))) as { code?: string };
+      if (body.code === 'GUEST_TOKEN_EXPIRED' || guestTokenGetter?.()) {
+        const nextToken = await guestTokenRefresher();
+        if (nextToken) {
+          try {
+            res = await fetchWithTimeout(input, buildInit({ Authorization: `Bearer ${nextToken}` }));
+          } catch {
+            throw new Error(
+              'Network error while connecting to DOXORA AI server. Please check your connection and retry.',
+            );
+          }
         }
       }
     }

@@ -749,7 +749,7 @@ export async function uploadDocumentFast({
   }
 
   const workingFile = await normalizeScreenshotOrFile(file);
-  const ext = getDocumentExtension(workingFile.name);
+  const ext = getDocumentExtension(workingFile.name, workingFile.type);
   if (!ext) {
     throw new Error(
       'Unsupported file format. Upload PDF, DOCX, TXT, CSV, XLSX, XLS, or any image/screenshot (PNG, JPG, WEBP, BMP, GIF, AVIF).',

@@ -1,10 +1,10 @@
 import React from 'react';
-import { ArrowLeft, Bell, Clock } from 'lucide-react';
+import { ArrowLeft, Crown } from 'lucide-react';
 import { AnnouncementBanner } from '../components/AnnouncementBanner';
 import { DoxoraLogo } from '../components/DoxoraLogo';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { VipPlansShowcase } from '../components/VipPlansShowcase';
 import { useAuth } from '../context/AuthContext';
-import { PLAN_CONFIGS } from '../types/doxora';
 
 interface PricingPageProps {
   embedded?: boolean;
@@ -17,168 +17,120 @@ export function PricingPage({ embedded = false, onNavigate }: PricingPageProps) 
 
   const content = (
     <div className="space-y-8">
-      {/* Coming Soon Hero Banner */}
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
-            <Clock className="w-3.5 h-3.5" />
-            <span>Plans &amp; Subscriptions · Coming Soon</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-[#64748B] dark:text-slate-300">
-            <Bell className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
-            <span>Free Workspace Active Today</span>
-          </span>
-        </div>
-
-        <div className="space-y-2 max-w-2xl">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#111827] dark:text-white">
-            PLANS &amp; UPGRADES ARE COMING SOON
+      {/* Editorial VIP Header */}
+      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-2.5 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+            <Crown className="w-4 h-4 shrink-0" />
+            <span>VIP Membership</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-[#64748B] dark:text-slate-400 font-medium">
+              Preview Only · Paid Plans Coming Soon
+            </span>
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#111827] dark:text-white text-balance">
+            Plans &amp; Pricing
           </h1>
           <p className="text-sm text-[#64748B] dark:text-slate-400 leading-relaxed">
-            Subscription billing and expanded storage tiers (Plus, Pro, and Business) are currently
-            under development. All active accounts continue using the Free Workspace tier with zero
-            interruptions while we finalize our upcoming plans.
+            Start free. Upgrade when you need more. Paid plans coming soon—explore each upcoming VIP
+            tier below while purchasing remains disabled during development.
           </p>
         </div>
 
-        {/* Non-percentage development progress indicator */}
-        <div className="max-w-lg space-y-1.5 pt-1">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#111827] dark:text-white">
-              Plan &amp; Billing Release Status: In Preparation
-            </span>
-            <span className="text-[#64748B] dark:text-slate-400">Preview Only</span>
-          </div>
-          <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-            <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-[#2563EB] via-[#60A5FA] to-[#2563EB] animate-pulse" />
-          </div>
+        <div className="lg:text-right space-y-1 shrink-0">
+          <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">
+            Current Workspace Plan
+          </p>
+          <p className="font-display text-xl font-bold text-[#111827] dark:text-white">
+            FREE · Active Now
+          </p>
+          <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+            500 MB storage · 100 AI actions / month
+          </p>
         </div>
       </div>
 
-      {/* Upcoming Plans Preview Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
-        {Object.values(PLAN_CONFIGS).map((tier) => {
-          const isFree = tier.id === 'free';
-          const isCurrent = isSignedIn && (profile?.plan === tier.id || (isFree && !profile?.plan));
-          return (
-            <div
-              key={tier.id}
-              className={`rounded-2xl p-6 border bg-white dark:bg-[#111827] flex flex-col justify-between gap-6 ${
-                isCurrent
-                  ? 'border-[#2563EB] ring-1 ring-[#2563EB]'
-                  : 'border-slate-200 dark:border-slate-800'
-              }`}
-            >
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-lg font-bold text-[#111827] dark:text-white">
-                    {tier.name}
-                  </h2>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                      isFree
-                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                        : 'bg-slate-100 text-[#64748B] dark:bg-slate-800 dark:text-slate-300'
-                    }`}
-                  >
-                    {isFree ? (isCurrent ? 'Active Tier' : 'Available Free') : 'Coming Soon'}
-                  </span>
-                </div>
-                <p className="text-xs text-[#64748B] dark:text-slate-400">{tier.audience}</p>
-                <div className="py-3 border-y border-slate-100 dark:border-slate-800 space-y-1">
-                  <p className="font-mono text-2xl font-bold text-[#111827] dark:text-white tabular-nums">
-                    {tier.storageLabel}
-                  </p>
-                  <p className="text-xs text-[#64748B] dark:text-slate-400 tabular-nums">
-                    {tier.aiRequestsLimit.toLocaleString()} AI actions / mo · {tier.maxFileSizeLabel}
-                  </p>
-                </div>
-                <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
-                  {tier.highlights.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
+      {/* Progressive Tier Cards + Built For Strip */}
+      <VipPlansShowcase
+        isSignedIn={isSignedIn}
+        activePlanId={profile?.plan ?? 'free'}
+        onSelectFree={() => onNavigate(isSignedIn ? '/app' : '/signup')}
+      />
 
-              {isFree ? (
-                <button
-                  type="button"
-                  onClick={() => onNavigate(isSignedIn ? '/app' : '/signup')}
-                  className="w-full py-2.5 px-4 rounded-lg text-xs font-semibold bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-                >
-                  {isSignedIn ? 'Active in Workspace' : 'Start Free Workspace'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className="w-full py-2.5 px-4 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed"
-                >
-                  Coming Soon
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Quota Comparison Table */}
+      {/* Planned VIP Limits Comparison Table */}
       <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-semibold text-[#111827] dark:text-white">
-            Planned Tier Limits Comparison
-          </h3>
-          <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400">
-            Paid Tiers Coming Soon
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-base font-semibold text-[#111827] dark:text-white">
+            Planned VIP Limits Comparison
+          </h2>
+          <span className="text-xs text-[#64748B] dark:text-slate-400">
+            Preview Only · Paid Tiers Coming Soon
           </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 dark:bg-slate-900/60 text-xs text-[#64748B] dark:text-slate-400">
               <tr>
-                <th className="py-3 px-6 font-medium">Resource Limit</th>
-                <th className="py-3 px-4 font-medium text-right">Free</th>
-                <th className="py-3 px-4 font-medium text-right">Plus (Soon)</th>
-                <th className="py-3 px-4 font-medium text-right">Pro (Soon)</th>
-                <th className="py-3 px-6 font-medium text-right">Business (Soon)</th>
+                <th className="py-3.5 px-6 font-semibold">Resource / Feature</th>
+                <th className="py-3.5 px-4 font-semibold text-right text-[#111827] dark:text-white">
+                  Free (Active)
+                </th>
+                <th className="py-3.5 px-4 font-semibold text-right text-[#2563EB] dark:text-[#60A5FA]">
+                  Plus (Soon)
+                </th>
+                <th className="py-3.5 px-4 font-semibold text-right text-[#1E3A8A] dark:text-blue-300">
+                  Pro (Soon)
+                </th>
+                <th className="py-3.5 px-6 font-semibold text-right text-amber-700 dark:text-amber-300">
+                  Business (Soon)
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800 tabular-nums">
               <tr>
-                <td className="py-3 px-6 font-medium text-[#111827] dark:text-white">
+                <td className="py-3.5 px-6 font-medium text-[#111827] dark:text-white">
+                  Monthly Price
+                </td>
+                <td className="py-3.5 px-4 text-right font-semibold">Rs. 0 forever</td>
+                <td className="py-3.5 px-4 text-right">Rs. 99 / mo</td>
+                <td className="py-3.5 px-4 text-right font-medium">Rs. 199 / mo</td>
+                <td className="py-3.5 px-6 text-right font-medium">Rs. 299 / mo</td>
+              </tr>
+              <tr>
+                <td className="py-3.5 px-6 font-medium text-[#111827] dark:text-white">
+                  Quarterly / Annual
+                </td>
+                <td className="py-3.5 px-4 text-right text-[#64748B]">Free</td>
+                <td className="py-3.5 px-4 text-right">Rs. 199 / qtr · Rs. 299 / yr</td>
+                <td className="py-3.5 px-4 text-right">Rs. 299 / qtr · Rs. 399 / yr</td>
+                <td className="py-3.5 px-6 text-right">Rs. 399 / qtr · Rs. 499 / yr</td>
+              </tr>
+              <tr>
+                <td className="py-3.5 px-6 font-medium text-[#111827] dark:text-white">
                   Document Storage
                 </td>
-                <td className="py-3 px-4 text-right">500 MB</td>
-                <td className="py-3 px-4 text-right">5 GB</td>
-                <td className="py-3 px-4 text-right">25 GB</td>
-                <td className="py-3 px-6 text-right">100 GB</td>
+                <td className="py-3.5 px-4 text-right">500 MB</td>
+                <td className="py-3.5 px-4 text-right">5 GB</td>
+                <td className="py-3.5 px-4 text-right font-medium">25 GB</td>
+                <td className="py-3.5 px-6 text-right font-medium">100 GB</td>
               </tr>
               <tr>
-                <td className="py-3 px-6 font-medium text-[#111827] dark:text-white">
-                  Monthly AI Operations
+                <td className="py-3.5 px-6 font-medium text-[#111827] dark:text-white">
+                  Monthly AI Actions
                 </td>
-                <td className="py-3 px-4 text-right">100</td>
-                <td className="py-3 px-4 text-right">1,000</td>
-                <td className="py-3 px-4 text-right">5,000</td>
-                <td className="py-3 px-6 text-right">25,000</td>
+                <td className="py-3.5 px-4 text-right">100</td>
+                <td className="py-3.5 px-4 text-right">1,000</td>
+                <td className="py-3.5 px-4 text-right font-medium">5,000</td>
+                <td className="py-3.5 px-6 text-right font-medium">25,000</td>
               </tr>
               <tr>
-                <td className="py-3 px-6 font-medium text-[#111827] dark:text-white">
+                <td className="py-3.5 px-6 font-medium text-[#111827] dark:text-white">
                   Max File Upload Size
                 </td>
-                <td className="py-3 px-4 text-right">15 MB</td>
-                <td className="py-3 px-4 text-right">25 MB</td>
-                <td className="py-3 px-4 text-right">25 MB</td>
-                <td className="py-3 px-6 text-right">25 MB</td>
-              </tr>
-              <tr>
-                <td className="py-3 px-6 font-medium text-[#111827] dark:text-white">
-                  Public Page Ads
-                </td>
-                <td className="py-3 px-4 text-right">Shown</td>
-                <td className="py-3 px-4 text-right">Removed</td>
-                <td className="py-3 px-4 text-right">Removed</td>
-                <td className="py-3 px-6 text-right">Removed</td>
+                <td className="py-3.5 px-4 text-right">15 MB</td>
+                <td className="py-3.5 px-4 text-right">25 MB</td>
+                <td className="py-3.5 px-4 text-right">25 MB</td>
+                <td className="py-3.5 px-6 text-right">25 MB</td>
               </tr>
             </tbody>
           </table>

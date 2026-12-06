@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { formatAppError } from '../lib/appErrors';
 import {
   extractClipboardImageFiles,
   readClipboardImagesFromNavigator,
@@ -97,7 +98,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           setUploadNotice(`${results.length} files uploaded to Document Library.`);
         }
       } catch (err) {
-        setUploadError(err instanceof Error ? err.message : 'Upload failed.');
+        setUploadError(formatAppError(err, 'Upload failed.'));
       } finally {
         setUploading(false);
         if (fileInputRef.current) fileInputRef.current.value = '';

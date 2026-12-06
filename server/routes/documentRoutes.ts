@@ -2,7 +2,7 @@ import { Router, type Response } from 'express';
 import multer from 'multer';
 import {
   extractDocumentContent,
-  getExtensionFromFilename,
+  getExtensionFromFilenameOrMime,
   isValidMimeForExt,
   MAX_UPLOAD_BYTES,
 } from '../lib/extractDocument.ts';
@@ -126,7 +126,7 @@ documentRouter.post(
         return;
       }
 
-      const ext = getExtensionFromFilename(file.originalname);
+      const ext = getExtensionFromFilenameOrMime(file.originalname, file.mimetype);
       if (!ext || !isValidMimeForExt(ext, file.mimetype)) {
         res.status(400).json({
           error: 'Unsupported file type. Upload PDF, DOCX, TXT, CSV, XLSX, XLS, PNG, JPG, or WEBP files.',

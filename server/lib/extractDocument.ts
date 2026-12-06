@@ -35,6 +35,25 @@ export function getExtensionFromFilename(filename: string): AllowedExtension | n
   return (ALLOWED_EXTENSIONS as readonly string[]).includes(ext) ? (ext as AllowedExtension) : null;
 }
 
+export function getExtensionFromFilenameOrMime(
+  filename: string,
+  mimeType: string,
+): AllowedExtension | null {
+  const byName = getExtensionFromFilename(filename);
+  if (byName) return byName;
+  const m = (mimeType || '').toLowerCase().split(';')[0].trim();
+  if (m === 'application/pdf') return 'pdf';
+  if (m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'docx';
+  if (m === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') return 'xlsx';
+  if (m === 'application/vnd.ms-excel' || m === 'application/excel' || m === 'application/x-excel') return 'xls';
+  if (m === 'text/csv' || m === 'application/csv') return 'csv';
+  if (m.startsWith('text/')) return 'txt';
+  if (m === 'image/png' || m === 'image/x-png') return 'png';
+  if (m === 'image/jpeg' || m === 'image/jpg' || m === 'image/pjpeg' || m === 'image/jfif') return 'jpg';
+  if (m === 'image/webp') return 'webp';
+  return null;
+}
+
 export function isValidMimeForExt(ext: AllowedExtension, mimeType: string): boolean {
   const m = (mimeType || '').toLowerCase().trim();
   if (!m || m === 'application/octet-stream') return true;
@@ -157,7 +176,11 @@ async function extractTextWithGeminiVision(
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
     },
   });
-  return (response.text ?? '').trim();
+  const text = (response.text ?? '').trim();
+  if (!text || text.includes('[NO_READABLE_TEXT]')) {
+    return '';
+  }
+  return text;
 }
 
 export async function extractDocumentContent(
@@ -165,7 +188,7 @@ export async function extractDocumentContent(
   filename: string,
   mimeType: string,
 ): Promise<ExtractionResult> {
-  const fileExt = getExtensionFromFilename(filename);
+  const fileExt = getExtensionFromFilenameOrMime(filename, mimeType);
   if (!fileExt || !isValidMimeForExt(fileExt, mimeType)) {
     throw new Error(
       'Unsupported file type. Allowed formats: PDF, DOCX, TXT, CSV, XLSX, XLS, PNG, JPG, WEBP.',
@@ -242,7 +265,7 @@ export async function extractDocumentContent(
       const ocrText = await extractTextWithGeminiVision(
         buffer,
         'application/pdf',
-        'Perform accurate OCR on this PDF document. Preserve headings, tables, numbers, dates, tax fields, transaction IDs, and page order. Return only the extracted document text without commentary.',
+        'Perform accurate OCR on this PDF document. Preserve headings, tables, numbers, dates, tax fields, transaction IDs, and page order. Return only the extracted document text without commentary. If there is no readable text at all, return EXACTLY [NO_READABLE_TEXT].',
       );
       if (ocrText) {
         finalText = truncateText(ocrText);
@@ -272,7 +295,7 @@ export async function extractDocumentContent(
     ocrText = await extractTextWithGeminiVision(
       buffer,
       resolvedMime,
-      'Transcribe all visible text, tables, dates, transaction IDs, UTR/reference numbers, invoice numbers, names, amounts, GST/CGST/SGST/IGST figures, payment method, and status accurately.',
+      'Transcribe all visible text, tables, dates, transaction IDs, UTR/reference numbers, invoice numbers, names, amounts, GST/CGST/SGST/IGST figures, payment method, and status accurately. Return ONLY the visible text. If the image is blank or contains no readable text, return EXACTLY [NO_READABLE_TEXT] and do NOT invent any text.',
     );
     ocrUsed = Boolean(ocrText);
   }

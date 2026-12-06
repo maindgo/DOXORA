@@ -67,7 +67,7 @@ export function PdfToolsPage() {
     setResultMsg(null);
     const validFiles: File[] = [];
     for (const f of Array.from(files)) {
-      if (!f.name.toLowerCase().endsWith('.pdf')) {
+      if (!f.name.toLowerCase().endsWith('.pdf') && f.type !== 'application/pdf') {
         setError('Only PDF files can be added to the merge queue.');
         continue;
       }
@@ -89,7 +89,7 @@ export function PdfToolsPage() {
   const handleLoadSinglePdf = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const file = files[0];
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
       setError('Please select a valid .pdf file.');
       return;
     }

@@ -453,7 +453,7 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
         tone,
         title: title.trim() || `${templateType} Draft`,
         prompt: prompt.trim(),
-        sourceText: refDoc?.extractedText || '',
+        sourceText: (refDoc?.extractedText || '').slice(0, 60000),
       });
       setActiveDraftId('');
       setTitle(res.title);
@@ -639,9 +639,10 @@ export function CreatorPage({ initialDocId, onNavigate }: CreatorPageProps) {
       };
       if (format === 'pdf') {
         const bytes = await generateEditorDocumentPdfBytes(input);
-        const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const safeBytes = new Uint8Array(bytes.byteLength);
+        safeBytes.set(bytes);
         triggerBlobDownload(
-          new Blob([ab], { type: 'application/pdf' }),
+          new Blob([safeBytes], { type: 'application/pdf' }),
           buildExportFilename(input.title, templateType, 'pdf'),
         );
       } else if (format === 'docx') {

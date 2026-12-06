@@ -3,6 +3,10 @@ export type PlanTierId = 'free' | 'plus' | 'pro' | 'business';
 export interface PlanConfig {
   id: PlanTierId;
   name: string;
+  badgeText: string;
+  priceLabel: string;
+  pricePeriod: string;
+  billingOptions: string[];
   audience: string;
   storageLimitBytes: number;
   storageLabel: string;
@@ -12,10 +16,22 @@ export interface PlanConfig {
   highlights: string[];
 }
 
+export const PLAN_BUILT_FOR = [
+  'Students',
+  'Freelancers',
+  'Researchers',
+  'Professionals',
+  'Companies & teams',
+] as const;
+
 export const PLAN_CONFIGS: Record<PlanTierId, PlanConfig> = {
   free: {
     id: 'free',
-    name: 'Free',
+    name: 'FREE',
+    badgeText: 'ACTIVE NOW',
+    priceLabel: 'Rs. 0',
+    pricePeriod: 'forever',
+    billingOptions: [],
     audience: 'For students and personal evaluation',
     storageLimitBytes: 500 * 1024 * 1024,
     storageLabel: '500 MB',
@@ -23,15 +39,20 @@ export const PLAN_CONFIGS: Record<PlanTierId, PlanConfig> = {
     maxFileSizeBytes: 15 * 1024 * 1024,
     maxFileSizeLabel: '15 MB per file',
     highlights: [
-      'Up to 500 MB document storage',
-      '100 monthly AI operations',
-      'Full client-side PDF toolkit',
-      'Supported on web and mobile browsers',
+      '500 MB storage',
+      '100 AI actions / month',
+      '15 MB per file',
+      'Full PDF toolkit',
+      'Guest mode',
     ],
   },
   plus: {
     id: 'plus',
-    name: 'Plus',
+    name: 'PLUS',
+    badgeText: 'COMING SOON',
+    priceLabel: 'Rs. 99',
+    pricePeriod: 'per month',
+    billingOptions: ['Rs. 199 / quarter', 'Rs. 299 / year'],
     audience: 'For freelancers and independent researchers',
     storageLimitBytes: 5 * 1024 * 1024 * 1024,
     storageLabel: '5 GB',
@@ -39,15 +60,20 @@ export const PLAN_CONFIGS: Record<PlanTierId, PlanConfig> = {
     maxFileSizeBytes: 25 * 1024 * 1024,
     maxFileSizeLabel: '25 MB per file',
     highlights: [
-      '5 GB encrypted workspace storage',
-      '1,000 monthly AI operations',
+      '5 GB storage',
+      '1,000 AI actions / month',
+      '25 MB per file',
+      'Ad-free experience',
       'Multi-document comparison & translation',
-      'Ad-free workspace experience',
     ],
   },
   pro: {
     id: 'pro',
-    name: 'Pro',
+    name: 'PRO',
+    badgeText: 'COMING SOON',
+    priceLabel: 'Rs. 199',
+    pricePeriod: 'per month',
+    billingOptions: ['Rs. 299 / quarter', 'Rs. 399 / year'],
     audience: 'For power professionals and consultants',
     storageLimitBytes: 25 * 1024 * 1024 * 1024,
     storageLabel: '25 GB',
@@ -55,15 +81,20 @@ export const PLAN_CONFIGS: Record<PlanTierId, PlanConfig> = {
     maxFileSizeBytes: 25 * 1024 * 1024,
     maxFileSizeLabel: '25 MB per file',
     highlights: [
-      '25 GB document library capacity',
-      '5,000 monthly AI operations',
-      'Structured extraction to CSV & DOCX',
-      'Priority extraction and OCR processing',
+      '25 GB storage',
+      '5,000 AI actions / month',
+      'Contract & resume analysis',
+      'Extraction to CSV & DOCX',
+      'Priority OCR processing',
     ],
   },
   business: {
     id: 'business',
-    name: 'Business',
+    name: 'BUSINESS',
+    badgeText: 'COMING SOON',
+    priceLabel: 'Rs. 299',
+    pricePeriod: 'per month',
+    billingOptions: ['Rs. 399 / quarter', 'Rs. 499 / year'],
     audience: 'For high-volume operations and organizations',
     storageLimitBytes: 100 * 1024 * 1024 * 1024,
     storageLabel: '100 GB',
@@ -71,10 +102,11 @@ export const PLAN_CONFIGS: Record<PlanTierId, PlanConfig> = {
     maxFileSizeBytes: 25 * 1024 * 1024,
     maxFileSizeLabel: '25 MB per file',
     highlights: [
-      '100 GB configurable organization storage',
-      '25,000 monthly AI operations',
-      'Dedicated audit trail & workspace controls',
-      'Custom billing integration ready',
+      '100 GB storage',
+      '25,000 AI actions / month',
+      'Team workspace & AI assistant',
+      'API access',
+      'Audit trail & access controls',
     ],
   },
 };

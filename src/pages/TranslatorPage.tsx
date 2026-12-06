@@ -275,7 +275,7 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
       const res = await extractAnyTextDocument(file);
       const extracted = res.extractedText || '';
       let imgPayload: { base64: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' } | null = null;
-      if (isImageOrScreenshotFile(file)) {
+      if (isImageOrScreenshotFile(file) && !extracted.trim()) {
         imgPayload = await readImageFileAsBase64(file).catch(() => null);
       }
 
@@ -380,8 +380,14 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
     setTranslatingLangs([...selectedLanguages]);
 
     try {
-      const settled = await Promise.allSettled(
-        selectedLanguages.map(async (lang) => {
+      const nextTranslations: Record<string, string> = { ...translations };
+      const succeeded: string[] = [];
+      const failedErrors: string[] = [];
+
+      for (let idx = 0; idx < selectedLanguages.length; idx += 1) {
+        const lang = selectedLanguages[idx];
+        setTranslatingLangs([lang]);
+        try {
           const res = await apiPostJson<{ targetLanguage: string; translatedText: string }>(
             '/api/ai/translate',
             {
@@ -390,38 +396,33 @@ export function TranslatorPage({ initialDocId }: TranslatorPageProps) {
               sourceLanguage,
               tone,
               extractedText: sourceText,
-              imageBase64: sourceImage?.base64,
-              imageMimeType: sourceImage?.mimeType,
+              imageBase64: sourceText.trim() ? undefined : sourceImage?.base64,
+              imageMimeType: sourceText.trim() ? undefined : sourceImage?.mimeType,
             },
           );
-          return { lang, text: res.translatedText };
-        }),
-      );
-
-      const nextTranslations: Record<string, string> = { ...translations };
-      const succeeded: string[] = [];
-      const failedErrors: string[] = [];
-
-      settled.forEach((item, idx) => {
-        const lang = selectedLanguages[idx];
-        if (item.status === 'fulfilled') {
-          nextTranslations[lang] = item.value.text;
+          nextTranslations[lang] = res.translatedText;
           succeeded.push(lang);
-        } else {
-          const msg = formatAppError(item.reason, 'Translation failed');
+          setTranslations({ ...nextTranslations });
+          if (succeeded.length === 1) {
+            setActiveOutputLang(lang);
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+              window.requestAnimationFrame(() => {
+                outputPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              });
+            }
+          } else {
+            setViewAllOutputs(true);
+          }
+        } catch (err) {
+          const msg = formatAppError(err, 'Translation failed');
           failedErrors.push(`${lang}: ${msg}`);
         }
-      });
-
-      setTranslations(nextTranslations);
-      if (succeeded.length > 0) {
-        setActiveOutputLang(succeeded[0]);
-        setViewAllOutputs(succeeded.length > 1);
-        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-          window.requestAnimationFrame(() => {
-            outputPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          });
+        if (idx < selectedLanguages.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
         }
+      }
+
+      if (succeeded.length > 0) {
         void incrementAiUsage().catch(() => undefined);
         void logActivity(
           'translate',

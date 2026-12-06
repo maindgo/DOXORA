@@ -133,6 +133,20 @@ function stripRtfToReadableText(rtf: string): string {
   return decoded;
 }
 
+function resolveLocalTextExtension(filename: string, mimeType: string): string {
+  const parts = filename.toLowerCase().split('.');
+  const byName = parts.length > 1 ? parts[parts.length - 1] : '';
+  if (LOCAL_TEXT_EXTENSIONS.has(byName)) return byName;
+  const m = (mimeType || '').toLowerCase().split(';')[0].trim();
+  if (m === 'text/markdown' || m === 'text/x-markdown') return 'md';
+  if (m === 'text/html') return 'html';
+  if (m === 'application/rtf' || m === 'text/rtf') return 'rtf';
+  if (m === 'application/json') return 'json';
+  if (m === 'application/xml' || m === 'text/xml') return 'xml';
+  if (m === 'application/x-yaml' || m === 'text/yaml') return 'yaml';
+  return '';
+}
+
 /**
  * Extracts readable text from any DOXORA-supported upload file PLUS exported text formats
  * (.md, .html, .rtf, .json, .log, .xml, .yaml) so users can round-trip exported documents
@@ -141,8 +155,8 @@ function stripRtfToReadableText(rtf: string): string {
 export async function extractAnyTextDocument(
   file: File,
 ): Promise<{ extractedText: string; pageCount: number }> {
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  if (LOCAL_TEXT_EXTENSIONS.has(ext)) {
+  const ext = resolveLocalTextExtension(file.name, file.type);
+  if (ext && LOCAL_TEXT_EXTENSIONS.has(ext)) {
     const raw = (await file.text()).replace(/\u0000/g, '');
     let cleaned = raw;
     if (ext === 'html' || ext === 'htm') {

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Loader2, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { formatAppError } from '../lib/appErrors';
 import { UNIVERSAL_FILE_INPUT_ACCEPT, uploadDocumentFast } from '../lib/fastUpload';
 
 interface QuickUploadButtonProps {
@@ -60,7 +61,7 @@ export function QuickUploadButton({
         elapsedMs: result.elapsedMs,
       });
     } catch (err) {
-      onError?.(err instanceof Error ? err.message : 'Upload failed.');
+      onError?.(formatAppError(err, 'Upload failed.'));
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';

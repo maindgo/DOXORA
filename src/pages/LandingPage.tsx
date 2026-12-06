@@ -16,9 +16,9 @@ import {
 } from 'lucide-react';
 import { DoxoraLogo } from '../components/DoxoraLogo';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { VipPlansShowcase } from '../components/VipPlansShowcase';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { PLAN_CONFIGS } from '../types/doxora';
 
 interface LandingPageProps {
   onNavigate: (path: string) => void;
@@ -111,7 +111,7 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
               href="#plans"
               className="hover:text-[#111827] dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
             >
-              Plans
+              VIP Plans
             </a>
             <a
               href="#faq"
@@ -500,22 +500,21 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
           </aside>
         </section>
 
-        {/* Plans & Configurable Limits */}
+        {/* VIP Plans & Pricing Preview */}
         <section
           id="plans"
-          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-200 dark:border-slate-800"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-200 dark:border-slate-800 space-y-8"
         >
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-2 max-w-2xl">
               <p className="text-sm font-medium text-[#2563EB] dark:text-[#60A5FA]">
-                Plans &amp; Quotas · Coming Soon
+                VIP Membership · Coming Soon
               </p>
               <h2 className="font-display text-3xl font-bold tracking-tight text-[#111827] dark:text-white">
-                Structured plans preparing for launch
+                Plans &amp; Pricing
               </h2>
               <p className="text-sm text-[#64748B] dark:text-slate-300">
-                Free Workspace is active today. Plus, Pro, and Business tiers are coming soon with
-                expanded storage and monthly AI quotas.
+                Start free. Upgrade when you need more. Paid plans coming soon.
               </p>
             </div>
             <button
@@ -523,78 +522,15 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
               onClick={() => onNavigate('/pricing')}
               className="text-sm font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline whitespace-nowrap cursor-pointer"
             >
-              Preview upcoming plans
+              View full VIP plans preview
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {Object.values(PLAN_CONFIGS).map((tier) => {
-              const isFree = tier.id === 'free';
-              return (
-                <div
-                  key={tier.id}
-                  className={`rounded-2xl p-6 border flex flex-col justify-between gap-6 ${
-                    isFree
-                      ? 'bg-white dark:bg-[#111827] border-[#2563EB]'
-                      : 'bg-white dark:bg-[#111827] border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-display text-lg font-bold text-[#111827] dark:text-white">
-                        {tier.name}
-                      </h3>
-                      <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
-                          isFree
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                            : 'bg-slate-100 text-[#64748B] dark:bg-slate-800 dark:text-slate-400'
-                        }`}
-                      >
-                        {isFree ? 'Active' : 'Coming Soon'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
-                      {tier.audience}
-                    </p>
-                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
-                      <p className="font-mono text-xl font-bold text-[#111827] dark:text-white tabular-nums">
-                        {tier.storageLabel}
-                      </p>
-                      <p className="text-xs text-[#64748B] dark:text-slate-400 tabular-nums">
-                        {tier.aiRequestsLimit.toLocaleString()} AI operations / month
-                      </p>
-                    </div>
-                    <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
-                      {tier.highlights.map((h) => (
-                        <li key={h} className="leading-relaxed">
-                          {h}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {isFree ? (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(isSignedIn ? '/app' : '/signup')}
-                      className="w-full py-2.5 px-4 text-xs font-semibold rounded-lg bg-[#2563EB] text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-                    >
-                      {isSignedIn ? 'Open Workspace' : 'Start Free Workspace'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('/pricing')}
-                      className="w-full py-2.5 px-4 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-[#64748B] dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                    >
-                      Coming Soon
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <VipPlansShowcase
+            isSignedIn={isSignedIn}
+            activePlanId="free"
+            onSelectFree={() => onNavigate(isSignedIn ? '/app' : '/signup')}
+          />
         </section>
 
         {/* FAQ */}
