@@ -5,13 +5,19 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const rawSha = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || '').trim();
+  const buildId = command === 'build' ? (rawSha ? rawSha.slice(0, 12) : String(Date.now())) : 'dev';
+
   return {
+    define: {
+      __DOXORA_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'favicon-32x32.png',
           'apple-touch-icon.png',
@@ -53,11 +59,9 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,ico,png,svg,webp,woff,woff2}'],
-          globIgnores: ['**/index.html', '**/pdf.worker*.mjs'],
+          globIgnores: ['**/index.html', '**/version.json', '**/pdf.worker*.mjs'],
           navigateFallback: null,
           cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -96,7 +100,7 @@ export default defineConfig(() => {
       }),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // in production builds, and writes dist/version.json for live deploy detection.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -109,6 +113,13 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.resolve(distDir, 'version.json'),
+              JSON.stringify({buildId, builtAt: new Date().toISOString()}),
+              'utf-8',
+            );
           }
         },
       },

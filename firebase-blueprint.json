@@ -168,6 +168,9 @@
         "appUpdateEnabled": {
           "type": "boolean"
         },
+        "appUpdateAutoDetect": {
+          "type": "boolean"
+        },
         "appUpdateVersion": {
           "type": "string",
           "maxLength": 40
@@ -186,6 +189,10 @@
         },
         "appUpdateForce": {
           "type": "boolean"
+        },
+        "appUpdateNonce": {
+          "type": "string",
+          "maxLength": 64
         },
         "updatedByUid": {
           "type": "string",

@@ -29,11 +29,13 @@ export interface ServerPlatformConfig {
   announcementText: string;
   phase2Visible: boolean;
   appUpdateEnabled: boolean;
+  appUpdateAutoDetect: boolean;
   appUpdateVersion: string;
   appUpdateTitle: string;
   appUpdateMessage: string;
   appUpdateUrl: string;
   appUpdateForce: boolean;
+  appUpdateNonce: string;
 }
 
 interface FirebaseAppletConfig {
@@ -74,12 +76,14 @@ const DEFAULT_SERVER_CONFIG: ServerPlatformConfig = {
     'NEW UPDATE COMING SOON! IF YOU HAVE ANY SUGGESTIONS OR COMPLAINTS ABOUT THE APP, YOU CAN CONTACT US AT support.maindgo@gmail.com. FEEL FREE TO SHARE YOUR OPINIONS WITH US. WE APPRECIATE YOUR SUGGESTIONS!',
   phase2Visible: true,
   appUpdateEnabled: false,
+  appUpdateAutoDetect: true,
   appUpdateVersion: 'v1.1.0',
-  appUpdateTitle: 'New DOXORA APK Update Available',
+  appUpdateTitle: 'New Update Available',
   appUpdateMessage:
-    'A newer version of the DOXORA Android app is ready. Download and install the latest APK package for bug fixes, faster document processing, and new tools.',
+    'A newer version of DOXORA is live with the latest code updates, fixes, and features. Click below to download and launch the updated web app.',
   appUpdateUrl: '',
   appUpdateForce: false,
+  appUpdateNonce: '',
 };
 
 function getGuestSigningSecret(): string {
@@ -336,23 +340,29 @@ export async function fetchPlatformConfigFromFirestore(
       ),
       phase2Visible: readRestBool(fields, 'phase2Visible', true),
       appUpdateEnabled: readRestBool(fields, 'appUpdateEnabled', false),
+      appUpdateAutoDetect: readRestBool(fields, 'appUpdateAutoDetect', true),
       appUpdateVersion: readRestString(
         fields,
         'appUpdateVersion',
         DEFAULT_SERVER_CONFIG.appUpdateVersion,
       ),
-      appUpdateTitle: readRestString(
-        fields,
-        'appUpdateTitle',
-        DEFAULT_SERVER_CONFIG.appUpdateTitle,
-      ),
-      appUpdateMessage: readRestString(
-        fields,
-        'appUpdateMessage',
-        DEFAULT_SERVER_CONFIG.appUpdateMessage,
-      ),
-      appUpdateUrl: readRestString(fields, 'appUpdateUrl', ''),
+      appUpdateTitle: (() => {
+        const raw = readRestString(fields, 'appUpdateTitle', DEFAULT_SERVER_CONFIG.appUpdateTitle);
+        return /\bapk\b/i.test(raw) ? DEFAULT_SERVER_CONFIG.appUpdateTitle : raw;
+      })(),
+      appUpdateMessage: (() => {
+        const raw = readRestString(
+          fields,
+          'appUpdateMessage',
+          DEFAULT_SERVER_CONFIG.appUpdateMessage,
+        );
+        return /\bapk\b/i.test(raw) || /\bandroid app\b/i.test(raw)
+          ? DEFAULT_SERVER_CONFIG.appUpdateMessage
+          : raw;
+      })(),
+      appUpdateUrl: '',
       appUpdateForce: readRestBool(fields, 'appUpdateForce', false),
+      appUpdateNonce: readRestString(fields, 'appUpdateNonce', ''),
     };
     cachedPlatformConfig = { value, fetchedAt: now };
     return value;

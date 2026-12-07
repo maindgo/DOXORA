@@ -7,18 +7,18 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  ExternalLink,
   Eye,
   LayoutDashboard,
   Megaphone,
   MessageSquare,
+  RefreshCw,
   Rocket,
   Search,
   Send,
   Settings,
   ShieldAlert,
   ShieldCheck,
-  Smartphone,
+  Sparkles,
   UserCheck,
   UserMinus,
   Users,
@@ -42,6 +42,8 @@ import {
   DEFAULT_APP_UPDATE_MESSAGE,
   DEFAULT_APP_UPDATE_TITLE,
   DEFAULT_APP_UPDATE_VERSION,
+  sanitizeAppUpdateMessage,
+  sanitizeAppUpdateTitle,
   DEFAULT_MAINTENANCE_MESSAGE,
   DEFAULT_MAINTENANCE_SCHEDULE,
   DEFAULT_MAINTENANCE_UPDATE_ITEMS,
@@ -78,7 +80,7 @@ const ADMIN_TABS: {
   { id: 'maintenance', label: 'Maintenance Control', icon: Wrench },
   { id: 'phase2', label: 'Phase 2 Updates', icon: Rocket },
   { id: 'announcement', label: 'Announcement Settings', icon: Megaphone },
-  { id: 'appUpdate', label: 'App Update (APK)', icon: Smartphone },
+  { id: 'appUpdate', label: 'App Updates', icon: RefreshCw },
   { id: 'settings', label: 'Admin Settings', icon: Settings },
 ];
 
@@ -183,16 +185,18 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
   const [appUpdateEnabledDraft, setAppUpdateEnabledDraft] = useState(
     Boolean(platformConfig.appUpdateEnabled),
   );
+  const [appUpdateAutoDetectDraft, setAppUpdateAutoDetectDraft] = useState(
+    platformConfig.appUpdateAutoDetect !== false,
+  );
   const [appUpdateVersionDraft, setAppUpdateVersionDraft] = useState(
     platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION,
   );
   const [appUpdateTitleDraft, setAppUpdateTitleDraft] = useState(
-    platformConfig.appUpdateTitle || DEFAULT_APP_UPDATE_TITLE,
+    sanitizeAppUpdateTitle(platformConfig.appUpdateTitle),
   );
   const [appUpdateMessageDraft, setAppUpdateMessageDraft] = useState(
-    platformConfig.appUpdateMessage || DEFAULT_APP_UPDATE_MESSAGE,
+    sanitizeAppUpdateMessage(platformConfig.appUpdateMessage),
   );
-  const [appUpdateUrlDraft, setAppUpdateUrlDraft] = useState(platformConfig.appUpdateUrl || '');
   const [appUpdateForceDraft, setAppUpdateForceDraft] = useState(
     Boolean(platformConfig.appUpdateForce),
   );
@@ -213,10 +217,10 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
     setAnnounceTextDraft(platformConfig.announcementText || DEFAULT_ANNOUNCEMENT_TEXT);
     setPhase2VisibleDraft(platformConfig.phase2Visible);
     setAppUpdateEnabledDraft(Boolean(platformConfig.appUpdateEnabled));
+    setAppUpdateAutoDetectDraft(platformConfig.appUpdateAutoDetect !== false);
     setAppUpdateVersionDraft(platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION);
-    setAppUpdateTitleDraft(platformConfig.appUpdateTitle || DEFAULT_APP_UPDATE_TITLE);
-    setAppUpdateMessageDraft(platformConfig.appUpdateMessage || DEFAULT_APP_UPDATE_MESSAGE);
-    setAppUpdateUrlDraft(platformConfig.appUpdateUrl || '');
+    setAppUpdateTitleDraft(sanitizeAppUpdateTitle(platformConfig.appUpdateTitle));
+    setAppUpdateMessageDraft(sanitizeAppUpdateMessage(platformConfig.appUpdateMessage));
     setAppUpdateForceDraft(Boolean(platformConfig.appUpdateForce));
   }, [platformConfig]);
 
@@ -473,11 +477,13 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
           announcementText: platformConfig.announcementText || DEFAULT_ANNOUNCEMENT_TEXT,
           phase2Visible: platformConfig.phase2Visible,
           appUpdateEnabled: Boolean(platformConfig.appUpdateEnabled),
+          appUpdateAutoDetect: platformConfig.appUpdateAutoDetect !== false,
           appUpdateVersion: platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION,
           appUpdateTitle: platformConfig.appUpdateTitle || DEFAULT_APP_UPDATE_TITLE,
           appUpdateMessage: platformConfig.appUpdateMessage || DEFAULT_APP_UPDATE_MESSAGE,
           appUpdateUrl: platformConfig.appUpdateUrl || '',
           appUpdateForce: Boolean(platformConfig.appUpdateForce),
+          appUpdateNonce: platformConfig.appUpdateNonce || '',
         },
         auditAction: nextMaintState ? 'maintenance_enabled' : 'maintenance_disabled',
         reason: maintReason,
@@ -508,11 +514,13 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
       announcementText: string;
       phase2Visible: boolean;
       appUpdateEnabled: boolean;
+      appUpdateAutoDetect: boolean;
       appUpdateVersion: string;
       appUpdateTitle: string;
       appUpdateMessage: string;
       appUpdateUrl: string;
       appUpdateForce: boolean;
+      appUpdateNonce: string;
     }>,
   ) => {
     setActionBusy(true);
@@ -534,6 +542,8 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
           phase2Visible: overrides?.phase2Visible ?? phase2VisibleDraft,
           appUpdateEnabled:
             overrides?.appUpdateEnabled ?? Boolean(platformConfig.appUpdateEnabled),
+          appUpdateAutoDetect:
+            overrides?.appUpdateAutoDetect ?? platformConfig.appUpdateAutoDetect !== false,
           appUpdateVersion:
             overrides?.appUpdateVersion ??
             (platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION),
@@ -546,6 +556,7 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
           appUpdateUrl: overrides?.appUpdateUrl ?? (platformConfig.appUpdateUrl || ''),
           appUpdateForce:
             overrides?.appUpdateForce ?? Boolean(platformConfig.appUpdateForce),
+          appUpdateNonce: overrides?.appUpdateNonce ?? (platformConfig.appUpdateNonce || ''),
         },
         auditAction: 'settings_updated',
         reason: settingsReason.trim() || reasonLabel,
@@ -563,37 +574,36 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
     }
   };
 
-  const handleSaveAppUpdateSettings = async (nextEnabledOverride?: boolean) => {
-    const effectiveEnabled = nextEnabledOverride ?? appUpdateEnabledDraft;
-    const cleanUrl = appUpdateUrlDraft.trim();
-    if (effectiveEnabled && !/^https?:\/\/.+/i.test(cleanUrl)) {
-      setToast({
-        kind: 'error',
-        text: 'Enter a valid https:// or http:// APK download URL before enabling the update popup.',
-      });
-      return;
+  const handleSaveAppUpdateSettings = async (
+    overrides?: Partial<{
+      appUpdateEnabled: boolean;
+      appUpdateAutoDetect: boolean;
+    }>,
+  ) => {
+    const effectiveEnabled = overrides?.appUpdateEnabled ?? appUpdateEnabledDraft;
+    const effectiveAutoDetect = overrides?.appUpdateAutoDetect ?? appUpdateAutoDetectDraft;
+    if (overrides?.appUpdateEnabled !== undefined) {
+      setAppUpdateEnabledDraft(overrides.appUpdateEnabled);
     }
-    if (cleanUrl && !/^https?:\/\/.+/i.test(cleanUrl)) {
-      setToast({
-        kind: 'error',
-        text: 'APK download link must start with https:// or http://.',
-      });
-      return;
+    if (overrides?.appUpdateAutoDetect !== undefined) {
+      setAppUpdateAutoDetectDraft(overrides.appUpdateAutoDetect);
     }
-    if (nextEnabledOverride !== undefined) {
-      setAppUpdateEnabledDraft(nextEnabledOverride);
-    }
+    const nextNonce = effectiveEnabled ? String(Date.now()) : platformConfig.appUpdateNonce || '';
     await handleSavePlatformSettings(
       effectiveEnabled
-        ? `Enabled In-App APK Update popup (${appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION})`
-        : 'Disabled In-App APK Update popup',
+        ? `Enabled Web App Update popup (${appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION})`
+        : overrides?.appUpdateAutoDetect !== undefined
+          ? `${effectiveAutoDetect ? 'Enabled' : 'Disabled'} automatic GitHub deploy update detection`
+          : 'Disabled Web App Update popup',
       {
         appUpdateEnabled: effectiveEnabled,
+        appUpdateAutoDetect: effectiveAutoDetect,
         appUpdateVersion: appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION,
         appUpdateTitle: appUpdateTitleDraft.trim() || DEFAULT_APP_UPDATE_TITLE,
         appUpdateMessage: appUpdateMessageDraft.trim() || DEFAULT_APP_UPDATE_MESSAGE,
-        appUpdateUrl: cleanUrl,
+        appUpdateUrl: '',
         appUpdateForce: appUpdateForceDraft,
+        appUpdateNonce: nextNonce,
       },
     );
   };
@@ -707,11 +717,11 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                       : 'text-emerald-600 dark:text-emerald-400',
                   },
                   {
-                    label: 'APK Update Popup',
-                    value: platformConfig.appUpdateEnabled ? 'ON' : 'OFF',
+                    label: 'Web Update Popup',
+                    value: platformConfig.appUpdateEnabled ? 'ON' : 'AUTO',
                     tone: platformConfig.appUpdateEnabled
                       ? 'text-[#2563EB] dark:text-[#60A5FA]'
-                      : 'text-slate-600 dark:text-slate-300',
+                      : 'text-emerald-600 dark:text-emerald-400',
                   },
                   { label: 'Recent Security Alerts', value: metrics.recentAlerts.length, tone: 'text-red-600 dark:text-red-400' },
                 ].map((stat) => (
@@ -1675,20 +1685,65 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
             </div>
           )}
 
-          {/* 8. IN-APP APK UPDATE CONTROL */}
+          {/* 8. IN-APP WEB UPDATE CONTROL */}
           {section === 'appUpdate' && (
             <div className="space-y-5">
+              {/* Auto-Detect New GitHub Sync Deployments */}
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-display text-base font-bold text-[#111827] dark:text-white">
+                        Auto-Detect GitHub Sync &amp; Web Deployments
+                      </h2>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                          platformConfig.appUpdateAutoDetect !== false
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {platformConfig.appUpdateAutoDetect !== false ? 'AUTO ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#64748B] dark:text-slate-400">
+                      Whenever you sync new code to GitHub and redeploy the web app, active users
+                      automatically get an in-app notification popup to download and load the latest
+                      app code without losing their workspace.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() =>
+                      void handleSaveAppUpdateSettings({
+                        appUpdateAutoDetect: !appUpdateAutoDetectDraft,
+                      })
+                    }
+                    className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                      appUpdateAutoDetectDraft
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {appUpdateAutoDetectDraft ? 'Auto-Detect: ENABLED' : 'Auto-Detect: DISABLED'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Manual Update Popup Control */}
               <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <h2 className="font-display text-base font-bold text-[#111827] dark:text-white">
-                        In-App APK Update Popup Control
+                        Manual In-App Update Popup
                       </h2>
                       <span
                         className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                           platformConfig.appUpdateEnabled
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            ? 'bg-blue-50 text-[#2563EB] dark:bg-blue-950/50 dark:text-[#60A5FA]'
                             : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
@@ -1696,23 +1751,26 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                       </span>
                     </div>
                     <p className="text-xs text-[#64748B] dark:text-slate-400">
-                      Turn this on whenever you publish a new Android APK build. Users inside the
-                      app see an update popup with a direct download button instead of an automatic
-                      store update.
+                      Turn this on manually anytime you want to show a release popup to users inside
+                      the web app. Clicking Download refreshes caches and loads your latest live code.
                     </p>
                   </div>
 
                   <button
                     type="button"
                     disabled={actionBusy}
-                    onClick={() => void handleSaveAppUpdateSettings(!appUpdateEnabledDraft)}
+                    onClick={() =>
+                      void handleSaveAppUpdateSettings({
+                        appUpdateEnabled: !appUpdateEnabledDraft,
+                      })
+                    }
                     className={`px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 ${
                       appUpdateEnabledDraft
-                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        ? 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
                         : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700'
                     }`}
                   >
-                    {appUpdateEnabledDraft ? 'Update Popup: ENABLED' : 'Update Popup: DISABLED'}
+                    {appUpdateEnabledDraft ? 'Manual Popup: ENABLED' : 'Manual Popup: DISABLED'}
                   </button>
                 </div>
 
@@ -1733,31 +1791,17 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
 
                   <div className="space-y-1.5">
                     <label className="block text-xs font-medium text-[#64748B]">
-                      APK Download Link (https://...)
+                      Popup Title
                     </label>
                     <input
-                      type="url"
-                      maxLength={1000}
-                      value={appUpdateUrlDraft}
-                      onChange={(e) => setAppUpdateUrlDraft(e.target.value)}
-                      placeholder="https://github.com/.../doxora-latest.apk"
+                      type="text"
+                      maxLength={160}
+                      value={appUpdateTitleDraft}
+                      onChange={(e) => setAppUpdateTitleDraft(e.target.value)}
+                      placeholder="New Update Available"
                       className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                     />
                   </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#64748B]">
-                    Popup Title
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={160}
-                    value={appUpdateTitleDraft}
-                    onChange={(e) => setAppUpdateTitleDraft(e.target.value)}
-                    placeholder="New DOXORA APK Update Available"
-                    className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -1769,7 +1813,7 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                     maxLength={600}
                     value={appUpdateMessageDraft}
                     onChange={(e) => setAppUpdateMessageDraft(e.target.value)}
-                    placeholder="Describe bug fixes, new AI tools, or improvements in this APK release..."
+                    placeholder="Describe bug fixes, new AI tools, or improvements in this release..."
                     className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                   />
                 </div>
@@ -1781,7 +1825,7 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-slate-400">
                       When enabled, users cannot dismiss the popup with &ldquo;Remind Me Later&rdquo;
-                      and must tap Download. (Admin always retains bypass access.)
+                      and must download the update. (Admin always retains bypass access.)
                     </p>
                   </div>
                   <button
@@ -1816,7 +1860,7 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                       onClick={() => void handleSaveAppUpdateSettings()}
                       className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
                     >
-                      {actionBusy ? 'Saving...' : 'Save App Update Settings'}
+                      {actionBusy ? 'Saving...' : 'Save & Push Update Settings'}
                     </button>
                   </div>
                 </div>
@@ -1830,15 +1874,17 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                   </h3>
                   <span className="text-[11px] font-medium text-[#64748B] dark:text-slate-400">
                     {appUpdateEnabledDraft
-                      ? 'Visible to all Web & APK users'
-                      : 'Currently hidden from users'}
+                      ? 'Manual popup active for all users'
+                      : appUpdateAutoDetectDraft
+                        ? 'Auto-shows whenever a new GitHub deploy is detected'
+                        : 'All update popups disabled'}
                   </span>
                 </div>
 
                 <div className="max-w-md mx-auto bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-lg overflow-hidden">
                   <div className="px-4 py-3.5 bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] text-white flex items-center gap-3">
                     <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                      <Smartphone className="w-4 h-4" />
+                      <Sparkles className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -1849,7 +1895,7 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                           {appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION}
                         </span>
                       </div>
-                      <p className="text-[11px] text-blue-100 truncate">DOXORA Android APK Package</p>
+                      <p className="text-[11px] text-blue-100 truncate">DOXORA Web Application</p>
                     </div>
                   </div>
                   <div className="p-4 space-y-2.5">
@@ -1864,10 +1910,9 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                     <div className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold">
                       <Download className="w-3.5 h-3.5" />
                       <span>
-                        Download Updated Version (
+                        Download &amp; Update Now (
                         {appUpdateVersionDraft.trim() || DEFAULT_APP_UPDATE_VERSION})
                       </span>
-                      <ExternalLink className="w-3 h-3 opacity-80" />
                     </div>
                     {!appUpdateForceDraft && (
                       <p className="text-center text-[11px] text-[#64748B] dark:text-slate-400">
@@ -1904,11 +1949,13 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                   </p>
                 </div>
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
-                  <p className="text-[#64748B]">In-App APK Update Popup</p>
+                  <p className="text-[#64748B]">In-App Web Update Popup</p>
                   <p className="font-semibold text-sm">
                     {platformConfig.appUpdateEnabled
-                      ? `Enabled (${platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION})`
-                      : 'Disabled'}
+                      ? `Manual ON (${platformConfig.appUpdateVersion || DEFAULT_APP_UPDATE_VERSION})`
+                      : platformConfig.appUpdateAutoDetect !== false
+                        ? 'Auto-Detect GitHub Deploys ON'
+                        : 'Disabled'}
                   </p>
                 </div>
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
@@ -1961,7 +2008,7 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (path: string) 
                   onClick={() => setSection('appUpdate')}
                   className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
-                  App Update (APK)
+                  App Updates
                 </button>
               </div>
             </div>

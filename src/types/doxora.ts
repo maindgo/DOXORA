@@ -135,9 +135,25 @@ export const DEFAULT_MAINTENANCE_UPDATE_ITEMS: string[] = [
   'General performance improvements and stability refinements',
 ];
 export const DEFAULT_APP_UPDATE_VERSION = 'v1.1.0';
-export const DEFAULT_APP_UPDATE_TITLE = 'New DOXORA APK Update Available';
+export const DEFAULT_APP_UPDATE_TITLE = 'New Update Available';
 export const DEFAULT_APP_UPDATE_MESSAGE =
-  'A newer version of the DOXORA Android app is ready. Download and install the latest APK package for bug fixes, faster document processing, and new tools.';
+  'A newer version of DOXORA is live with the latest code updates, fixes, and features. Click below to download and launch the updated web app.';
+
+export function sanitizeAppUpdateTitle(rawTitle?: string | null): string {
+  const trimmed = (rawTitle || '').trim();
+  if (!trimmed || /\bapk\b/i.test(trimmed)) {
+    return DEFAULT_APP_UPDATE_TITLE;
+  }
+  return trimmed;
+}
+
+export function sanitizeAppUpdateMessage(rawMessage?: string | null): string {
+  const trimmed = (rawMessage || '').trim();
+  if (!trimmed || /\bapk\b/i.test(trimmed) || /\bandroid app\b/i.test(trimmed)) {
+    return DEFAULT_APP_UPDATE_MESSAGE;
+  }
+  return trimmed;
+}
 
 export interface UserProfile {
   uid: string;
@@ -171,11 +187,13 @@ export interface PlatformConfig {
   announcementText: string;
   phase2Visible: boolean;
   appUpdateEnabled?: boolean;
+  appUpdateAutoDetect?: boolean;
   appUpdateVersion?: string;
   appUpdateTitle?: string;
   appUpdateMessage?: string;
   appUpdateUrl?: string;
   appUpdateForce?: boolean;
+  appUpdateNonce?: string;
   updatedByUid: string;
   updatedAt: unknown;
 }

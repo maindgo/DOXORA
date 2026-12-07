@@ -311,11 +311,8 @@ export async function updatePlatformConfigAdmin(input: {
     .filter(Boolean)
     .slice(0, 10);
   const cleanAppUpdateUrl = (nextConfig.appUpdateUrl || '').trim().slice(0, 1000);
-  if (nextConfig.appUpdateEnabled && !/^https?:\/\/.+/i.test(cleanAppUpdateUrl)) {
-    throw new Error('Please enter a valid https:// or http:// APK download link before enabling the update popup.');
-  }
   if (cleanAppUpdateUrl && !/^https?:\/\/.+/i.test(cleanAppUpdateUrl)) {
-    throw new Error('Download link must start with https:// or http://.');
+    throw new Error('Optional release link must start with https:// or http://.');
   }
 
   try {
@@ -329,11 +326,13 @@ export async function updatePlatformConfigAdmin(input: {
       announcementText: nextConfig.announcementText.trim().slice(0, 500),
       phase2Visible: nextConfig.phase2Visible,
       appUpdateEnabled: Boolean(nextConfig.appUpdateEnabled),
+      appUpdateAutoDetect: nextConfig.appUpdateAutoDetect !== false,
       appUpdateVersion: (nextConfig.appUpdateVersion || '').trim().slice(0, 40),
       appUpdateTitle: (nextConfig.appUpdateTitle || '').trim().slice(0, 160),
       appUpdateMessage: (nextConfig.appUpdateMessage || '').trim().slice(0, 600),
       appUpdateUrl: cleanAppUpdateUrl,
       appUpdateForce: Boolean(nextConfig.appUpdateForce),
+      appUpdateNonce: (nextConfig.appUpdateNonce || '').trim().slice(0, 64),
       updatedByUid: adminUid,
       updatedAt: serverTimestamp(),
     });

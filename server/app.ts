@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import 'dotenv/config';
 import express, { type Express, type Request, type Response } from 'express';
 import {
@@ -51,6 +53,34 @@ export function createApiApp(): Express {
     res.setHeader('Cache-Control', 'no-store');
     const platform = await fetchPlatformConfigFromFirestore(true);
     res.json(platform);
+  });
+
+  app.get('/api/app-version', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const candidatePaths = [
+      path.resolve(process.cwd(), 'dist', 'version.json'),
+      path.resolve(process.cwd(), 'public', 'version.json'),
+    ];
+    for (const versionPath of candidatePaths) {
+      if (!fs.existsSync(versionPath)) continue;
+      try {
+        const parsed = JSON.parse(fs.readFileSync(versionPath, 'utf-8')) as {
+          buildId?: string;
+          builtAt?: string;
+        };
+        if (parsed?.buildId) {
+          res.json(parsed);
+          return;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    const rawSha = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || '').trim();
+    res.json({
+      buildId: rawSha ? rawSha.slice(0, 12) : 'dev',
+      builtAt: null,
+    });
   });
 
   const handleGuestIssue = async (_req: Request, res: Response) => {

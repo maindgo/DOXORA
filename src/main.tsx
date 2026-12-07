@@ -71,14 +71,18 @@ if (import.meta.env.DEV) {
   }
   void import('virtual:pwa-register')
     .then(({ registerSW }) => {
-      registerSW({
+      const updateSW = registerSW({
         immediate: true,
+        onNeedRefresh() {
+          window.__doxoraApplySwUpdate = updateSW;
+          window.dispatchEvent(new CustomEvent('doxora:sw-update-available'));
+        },
         onRegisteredSW(_swUrl, registration) {
           if (!registration) return;
           const checkForUpdate = () => {
             void registration.update().catch(() => undefined);
           };
-          window.setInterval(checkForUpdate, 60 * 60 * 1000);
+          window.setInterval(checkForUpdate, 2 * 60 * 1000);
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
               checkForUpdate();
@@ -90,9 +94,11 @@ if (import.meta.env.DEV) {
           console.warn('Service worker registration skipped:', error);
         },
       });
+      window.__doxoraApplySwUpdate = updateSW;
     })
     .catch(() => {
       // ignore SW registration failure in restricted environments
     });
 }
+
 
